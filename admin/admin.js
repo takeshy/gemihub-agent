@@ -10,6 +10,7 @@ let state = { shops: [], cache: {} };
 let editingId;
 let metadata = {};
 let busy = false;
+let proxyLoginShopId;
 let diffs = [];
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -54,12 +55,16 @@ function render() {
   $("#empty").hidden = state.shops.length > 0;
   $("#mode").textContent = state.production ? "公開用モード · HTTPSのURLだけ登録できます。保存後は公開サイトを再読み込みしてください。" : "ローカル用モード · 保存後は公開サイトを再読み込みしてください。公開するフォルダは site/ だけです。";
   state.shops.forEach((shop, index) => {
+    const canProxyLogin = shop.id === proxyLoginShopId && shop.pageUrl === "https://nail.takeshy.work/";
     const row = element("tr");
     for (const value of [shop.name, shop.area, shop.cuisine, new URL(shop.pageUrl).origin]) row.append(element("td", value));
     const phone = element("td");
     if (shopPhoneUrl(shop)) {
       const link = element("a", shop.phone); link.href = shopPhoneUrl(shop); phone.append(link);
-      if (canReserveByPhone(shop)) phone.append(element("div", "電話予約可", "note"));
+      if (canReserveByPhone(shop)) {
+        phone.append(element("div", canProxyLogin ? "電話予約可（テスト用）" : "電話予約可", "note"));
+        if (canProxyLogin) phone.append(element("div", "電話で予約し、「代理ログイン」で予約内容を確認できます。", "note"));
+      }
     } else phone.textContent = "未登録";
     row.append(phone);
     const info = state.cache[shop.id] || {};
@@ -70,6 +75,22 @@ function render() {
     if (info.error) status.append(element("div", info.error, "note"));
     row.append(status);
     const operations = element("td", undefined, "actions");
+    if (canProxyLogin) {
+      const proxy = element("button", "代理ログイン", "secondary");
+      proxy.type = "button";
+      proxy.title = "Num05の予約管理を別タブで開きます";
+      proxy.addEventListener("click", () => {
+        if (busy) return;
+        const tab = window.open("about:blank", "_blank");
+        if (!tab) { message("代理ログインのため、ポップアップを許可してください。", true); return; }
+        tab.opener = null;
+        run(async () => {
+          try { const { loginUrl } = await api(`/api/shops/${encodeURIComponent(shop.id)}/proxy-login`, "POST", {}); tab.location.replace(loginUrl); }
+          catch (error) { tab.close(); throw error; }
+        });
+      });
+      operations.append(proxy);
+    }
     operations.append(
       action("編集", () => showEditor(shop)),
       action("再読込", async () => { showEditor(shop); await resolvePreview(); }),
@@ -205,6 +226,7 @@ $("#invite-form").addEventListener("submit", event => {
 });
 run(async () => {
   const session = await api("/api/session");
+  proxyLoginShopId = session.proxyLoginShopId;
   $("#operator-status").textContent = session.user?.email || "";
   $("#login-note").textContent = session.setupMessage || "店舗の招待・管理には、運営者のGoogleログインが必要です。";
   $("#google-login").hidden = !session.configured;

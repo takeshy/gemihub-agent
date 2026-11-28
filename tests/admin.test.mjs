@@ -121,6 +121,28 @@ test("API rejects foreign Host, foreign or missing Origin and cross-site request
   assert.equal((await call("/api/shops", { host: `localhost:${port}`, origin: null })).status, 200);
   assert.equal(calls.length, 0);
 });
+
+test("Num05 proxy login requires an operator session and same-origin POST", async t => {
+  const previous = process.env.NUM05_PROXY_LOGIN_SECRET;
+  process.env.NUM05_PROXY_LOGIN_SECRET = "s".repeat(32);
+  t.after(() => { if (previous === undefined) delete process.env.NUM05_PROXY_LOGIN_SECRET; else process.env.NUM05_PROXY_LOGIN_SECRET = previous; });
+  let issued = 0;
+  const auth = { session: async req => req.headers.cookie === "operator=yes" ? { email: "operator@example.com" } : null, status: user => ({ user, configured: true }) };
+  const loginUrl = `https://gemihub.net/auth/parent-login?ticket=${"t".repeat(43)}`;
+  const { call, store } = await apiFixture(t, { auth, fetch: async () => { issued++; return Response.json({ loginUrl }); } });
+  await store.save([{ id: "nail-takeshy-work", name: "Num05", area: "横浜", cuisine: "ネイル", pageUrl: "https://nail.takeshy.work/", reservationEnabled: false }]);
+  const path = "/api/shops/nail-takeshy-work/proxy-login";
+  assert.equal((await call(path, { method: "POST", data: {} })).status, 401);
+  assert.equal((await call(path, { method: "POST", data: {}, origin: "https://evil.example", headers: { Cookie: "operator=yes" } })).status, 403);
+  assert.equal((await call("/api/shops/other/proxy-login", { method: "POST", data: {}, headers: { Cookie: "operator=yes" } })).status, 404);
+  assert.equal(issued, 0);
+  const result = await call(path, { method: "POST", data: {}, headers: { Cookie: "operator=yes" } });
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.json, { loginUrl });
+  assert.equal(issued, 1);
+  assert.equal((await call("/api/session")).json.proxyLoginShopId, undefined);
+  assert.equal((await call("/api/session", { headers: { Cookie: "operator=yes" } })).json.proxyLoginShopId, "nail-takeshy-work");
+});
 test("API previews without saving and exposes only allowlisted UI assets", async t => {
   const { call, store, calls } = await apiFixture(t);
   const before = await store.get();

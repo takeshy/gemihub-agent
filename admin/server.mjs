@@ -11,6 +11,7 @@ import { createSiteDesignGenerator } from "./site-editor-ai.mjs";
 import { createSiteImages } from "./site-images.mjs";
 import { createSiteCapture } from "./site-capture.mjs";
 import { createChatDocuments, createDocumentImporter } from "./chat-documents.mjs";
+import { createNum05Login, NUM05_REGISTRY_ID } from "./num05-login.mjs";
 
 async function body(req, limit = 1024 * 1024) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
@@ -33,6 +34,7 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
   const siteEditor = createSiteEditor({ root, configured: !!geminiApiKey, generate: createSiteDesignGenerator({ apiKey: geminiApiKey, fetch: fetchImpl }) });
   const siteImages = createSiteImages({ root });
   const chatDocuments = createChatDocuments({ root });
+  const num05Login = createNum05Login({ fetch: fetchImpl });
   const importDocument = createDocumentImporter({ apiKey: geminiApiKey, fetch: fetchImpl });
   const publicPage = new URL(process.env.AGENT_PARENT_URL || "http://localhost:8090");
   if (publicPage.username || publicPage.password || (publicPage.protocol !== "https:" && !(publicPage.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(publicPage.hostname)))) throw new Error("お店さがしの公開URLを確認してください");
@@ -106,9 +108,14 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
       if (auth && req.method === "GET" && url.pathname === "/auth/google/callback") return await auth.callback(req, res, url, origin);
       if (auth?.demo && req.method === "GET" && url.pathname === "/auth/demo") return await auth.demo(res, url, origin);
       const user = auth ? await auth.session(req) : { email: "test-operator@example.com" };
-      if (req.method === "GET" && url.pathname === "/api/session") return send(200, auth ? auth.status(user) : { user, configured: true });
+      if (req.method === "GET" && url.pathname === "/api/session") return send(200, { ...(auth ? auth.status(user) : { user, configured: true }), ...(user && num05Login.configured() ? { proxyLoginShopId: NUM05_REGISTRY_ID } : {}) });
       if (req.method === "POST" && url.pathname === "/api/logout") { if (auth) await auth.logout(req, res, origin); return send(200, { ok: true }); }
       if (url.pathname.startsWith("/api/") && !user) return send(401, { error: "運営者としてGoogleにログインしてください" });
+      const proxyLogin = url.pathname.match(/^\/api\/shops\/([^/]+)\/proxy-login$/);
+      if (req.method === "POST" && proxyLogin) {
+        const shop = (await store.get()).shops.find(shop => shop.id === proxyLogin[1]);
+        return send(200, await num05Login.issue(shop, user));
+      }
       if (req.method === "GET" && url.pathname === "/api/chat-documents") return send(200, await chatDocuments.get());
       if (req.method === "POST" && url.pathname === "/api/chat-documents/import") return send(200, await importDocument(await body(req, 8 * 1024 * 1024)));
       if (req.method === "PUT" && url.pathname === "/api/chat-documents") return send(200, await chatDocuments.save(await body(req, 8 * 1024 * 1024)));

@@ -7,7 +7,7 @@ const shops: ParentShop[] = [
   parentShop("akari", "炉端 灯", { area: "東京都新宿区", cuisine: "和食・炉端焼き", pageUrl: "https://akari.example/reserve", networkUrl: "https://akari.example/agent/reservation_concierge", networkTool: "akari_reservation_concierge" }),
   parentShop("sole", "トラットリア ソーレ", { area: "東京都渋谷区", cuisine: "イタリアン・イタリア料理", pageUrl: "https://sole.example/reserve", networkUrl: "https://sole.example/agent/reservation_concierge", networkTool: "sole_reservation_concierge" }),
   parentShop("komado", "文具と器 こまど", { area: "東京都台東区", cuisine: "雑貨・生活雑貨", pageUrl: "https://komado.example/", reservationEnabled: false }),
-  parentShop("num05", "Num05", { area: "神奈川県横浜市港北区・大倉山公園", cuisine: "ネイル・美容サービス", pageUrl: "https://nail.example/", reservationEnabled: false }),
+  parentShop("num05", "Num05", { area: "神奈川県横浜市港北区・大倉山公園", cuisine: "ネイル・美容サービス", pageUrl: "https://nail.example/", reservationEnabled: false, phone: "050-1234-5678", phoneReservationEnabled: true }),
 ];
 // An address makes the page load the embedded Google map, so only the map story has one.
 const withAddress = shops.map(shop => shop.id === "num05" ? { ...shop, address: "〒222-0037 神奈川県横浜市港北区大倉山２丁目１０" } : shop);

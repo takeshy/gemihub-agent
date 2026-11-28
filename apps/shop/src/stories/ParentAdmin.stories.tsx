@@ -4,7 +4,7 @@ import { ParentFrame, parentShop, parentDocuments, type ParentShop } from "./Par
 
 // The administration page of the parent finder (admin/), with fixture shops and no server.
 const shops: ParentShop[] = [
-  parentShop("num05", "Num05", { area: "神奈川県横浜市港北区・大倉山公園", address: "〒222-0037 神奈川県横浜市港北区大倉山２丁目１０", cuisine: "ネイル・美容サービス", description: "気さくなネイルサロンです。", pageUrl: "https://nail.example/", reservationEnabled: false }),
+  parentShop("num05", "Num05", { area: "神奈川県横浜市港北区・大倉山公園", address: "〒222-0037 神奈川県横浜市港北区大倉山２丁目１０", cuisine: "ネイル・美容サービス", description: "気さくなネイルサロンです。", pageUrl: "https://nail.example/", reservationEnabled: false, phone: "050-1234-5678", phoneReservationEnabled: true }),
   parentShop("akari", "炉端 灯", { area: "東京都新宿区", cuisine: "和食・炉端焼き", description: "炭火の炉端焼きと日本酒のお店です。", pageUrl: "https://akari.example/reserve", networkUrl: "https://akari.example/agent/reservation_concierge", networkTool: "akari_reservation_concierge" }),
   parentShop("komado", "文具と器 こまど", { area: "東京都台東区", cuisine: "雑貨・生活雑貨", description: "作家の器と文具をそろえています。", pageUrl: "https://komado.example/" }),
 ];

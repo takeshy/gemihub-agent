@@ -3,7 +3,7 @@ import test from "node:test";
 import { validateShops } from "../scripts/shops.mjs";
 import { extractShopPage } from "../scripts/shop-html.mjs";
 import { resolveShop } from "../scripts/resolve-shop.mjs";
-import { canReserve, hasAgent, canCheckReservations, reservationPageUrl, shopPageUrl } from "../site/shop-data.js";
+import { canReserve, hasAgent, canCheckReservations, reservationPageUrl, shopPageUrl, shopPhoneUrl, canReserveByPhone } from "../site/shop-data.js";
 import { FinderPage } from "../site/finder.js";
 import { installInquiryPolicy, ShopInquiries } from "../site/inquiries.js";
 import { ShopFrame } from "../site/shop-frame.js";
@@ -16,6 +16,29 @@ const agentShop = { ...store, id: "agent-shop", pageUrl: `${origin}/s/agent-shop
 const bookable = { ...store, id: "bookable", pageUrl: `${origin}/s/bookable/`, reservationEnabled: true, reservationUrl: `${origin}/s/bookable/book` };
 const full = { ...bookable, id: "full", pageUrl: `${origin}/s/full/`, reservationUrl: `${origin}/s/full/book`, networkUrl: `${origin}/s/full/agent/shop_guide` };
 const html = '<html><head><title>暮らしの雑貨店</title><meta name="description" content="器と文具 &amp; 贈り物"><script type="application/ld+json">{"@type":"HomeGoodsStore","name":"暮らしの雑貨店","address":{"addressRegion":"東京都","addressLocality":"新宿区"}}</script></head></html>';
+
+test("phone bookings require an explicit flag and valid phone without enabling web availability", t => {
+  const phoneShop = { ...store, phone: "０５０－１２３４－５６７８", phoneReservationEnabled: true };
+  const [validated] = validateShops({ version: 1, shops: [phoneShop] });
+  assert.equal(shopPhoneUrl(validated), "tel:05012345678");
+  assert.equal(canReserveByPhone(validated), true);
+  assert.equal(canReserveByPhone({ ...validated, phoneReservationEnabled: false }), false);
+  assert.equal(canReserve(validated), false);
+  assert.equal(canCheckReservations(validated), false);
+  for (const phone of [undefined, "", "javascript:alert(1)", "05012345678?x=1", "123", "+1234567890123456", 5012345678]) {
+    assert.throws(() => validateShops({ version: 1, shops: [{ ...phoneShop, phone }] }), /電話/);
+    assert.equal(shopPhoneUrl({ phone }), "");
+  }
+  assert.equal(shopPhoneUrl({ phone: "+1 (212) 555-0100" }), "tel:+12125550100");
+  const before = globalThis.document;
+  t.after(() => { globalThis.document = before; });
+  globalThis.document = new StubDocument();
+  const card = App.introductionCard(validated);
+  assert.equal(card.querySelectorAll("a").find(link => link.href === "tel:05012345678").textContent, `電話で予約する：${validated.phone}`);
+  assert.equal(card.querySelectorAll("button").length, 0);
+  const contactOnly = App.introductionCard({ ...validated, phoneReservationEnabled: false });
+  assert.equal(contactOnly.querySelectorAll("a").find(link => link.href.startsWith("tel:")).textContent, `電話：${validated.phone}`);
+});
 
 test("agent and reservation capabilities support all four combinations", () => {
   const validated = validateShops({ version: 1, shops: [store, agentShop, bookable, full] });

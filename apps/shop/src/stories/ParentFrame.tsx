@@ -1,7 +1,7 @@
 import React from "react";
 import documentFixtures from "./parent-documents.json";
 
-export type ParentShop = { id: string; name: string; area: string; cuisine: string; pageUrl: string; address?: string; description?: string; networkUrl?: string; networkTool?: string; reservationEnabled?: boolean; reservationUrl?: string };
+export type ParentShop = { id: string; name: string; area: string; cuisine: string; pageUrl: string; address?: string; description?: string; networkUrl?: string; networkTool?: string; reservationEnabled?: boolean; reservationUrl?: string; phone?: string; phoneReservationEnabled?: boolean };
 export type ParentDocument = { id: string; name: string; text: string; published: boolean; updatedAt: string };
 export const parentDocuments: ParentDocument[] = documentFixtures;
 export type ParentScenario = {

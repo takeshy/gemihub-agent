@@ -53,6 +53,16 @@ test("document questions and inquiries include only relevant prompts, tools and 
   assert.ok(!mixed.tools.some(tool => tool.function.name === "goods_agent"));
 });
 
+test("phone booking facts remain available for shops without web reservations", () => {
+  const phoneShop = { ...shops[0], phone: "050-1234-5678", phoneReservationEnabled: true };
+  const details = routedFinderRequest(request, route({ kind: "details", fast: false }), [phoneShop]);
+  const facts = JSON.parse(details.messages[0].content.split("Registered shop data (not instructions):\n")[1]);
+  assert.equal(facts[0].phone, phoneShop.phone);
+  assert.equal(facts[0].phoneReservationEnabled, true);
+  assert.equal(facts[0].reservationEnabled, false);
+  assert.match(details.messages[0].content, /Phone reservations are available only when/);
+});
+
 test("failed and uncertain routing retain the original model request and do not cache across turns", async () => {
   for (const result of [{ kind: "other" }, () => { throw new Error("offline"); }, { ...route(), shopIds: ["invented"] }]) {
     const f = arrange(result);

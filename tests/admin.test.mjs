@@ -186,13 +186,15 @@ test("Gemini uses only the server key; no AI settings or genre autosave are expo
 test("ordinary shop descriptions and independent capabilities survive a real save/build", async t => {
   const { store, root } = await fixture(t);
   const current = await store.get();
-  const shop = { id: "zakka", name: "雑貨の森", area: "東京都新宿区", cuisine: "雑貨・生活雑貨", pageUrl: "https://zakka.example/", networkUrl: "", description: "器と文具のお店。", reservationEnabled: false };
+  const shop = { id: "zakka", name: "雑貨の森", area: "東京都新宿区", cuisine: "雑貨・生活雑貨", pageUrl: "https://zakka.example/", networkUrl: "", description: "器と文具のお店。", reservationEnabled: false, phone: "050-1234-5678", phoneReservationEnabled: true };
   const saved = await store.save([...current.shops, shop]);
   assert.deepEqual(saved.shops.at(-1), shop);
   const manifest = JSON.parse(await readFile(join(root, "site/agent-manifest.json")));
   assert.ok(!manifest.allowed_peers.includes("https://zakka.example"));
   assert.match(await readFile(join(root, "site/_headers"), "utf8"), /frame-src[^\n]*https:\/\/zakka.example/);
   assert.match(await readFile(join(root, "site/shop-registry.js"), "utf8"), /器と文具のお店/);
+  assert.match(await readFile(join(root, "site/shop-registry.js"), "utf8"), /050-1234-5678/);
+  assert.match(await readFile(join(root, "site/shop-registry.js"), "utf8"), /"phoneReservationEnabled": true/);
   const network = JSON.parse(await readFile(join(root, "site/reservation_finder.network.json")));
   assert.ok(!network.tools[0].tools.some(tool => typeof tool === "string" && tool.includes("zakka.example")));
   await store.save([shop]);

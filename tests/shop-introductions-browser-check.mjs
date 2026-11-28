@@ -7,7 +7,7 @@ import { resolve, join, sep } from "node:path";
 import { chromium, expect } from "playwright/test";
 
 const root = fileURLToPath(new URL("../site/", import.meta.url));
-const nail = { id: "nail", name: "Num05", area: "横浜市港北区", cuisine: "ネイル・美容サービス", description: "気さくなお店", pageUrl: "https://nail.example/", networkUrl: "", reservationEnabled: false };
+const nail = { id: "nail", name: "Num05", area: "横浜市港北区", cuisine: "ネイル・美容サービス", description: "気さくなお店", pageUrl: "https://nail.example/", networkUrl: "", reservationEnabled: false, phone: "050-1234-5678", phoneReservationEnabled: true };
 const other = { ...nail, id: "other", name: "雑貨のお店", cuisine: "雑貨", pageUrl: "https://other.example/" };
 let routingEnabled = false;
 const server = createServer(async (req, res) => {
@@ -77,7 +77,11 @@ try {
       await expect(page.locator("#ns-msgs")).toContainText(enabled ? "下の紹介カードから、店舗サイトをご確認ください。" : "店舗サイトで詳しくご覧いただけます。");
       await expect(cards).toHaveCount(1);
       await expect(cards).toContainText("Num05");
-      await expect(cards.getByRole("link")).toHaveAttribute("href", nail.pageUrl);
+      await expect(cards.getByRole("link", { name: "店舗サイトを開く ↗" })).toHaveAttribute("href", nail.pageUrl);
+      await expect(cards.getByRole("link", { name: `電話で予約する：${nail.phone}` })).toHaveAttribute("href", "tel:05012345678");
+      await expect(cards).toContainText("電話でご予約いただけます。");
+      const directory = page.locator('.shop-card').filter({ hasText: 'Num05' });
+      await expect(directory.getByRole('link', { name: `電話で予約する：${nail.phone}` })).toHaveAttribute('href', 'tel:05012345678');
       await expect(cards.locator(".candidate-button")).toHaveCount(0);
       const order = () => page.locator("#ns-msgs > .ns-msg").evaluateAll(messages => messages.slice(1).map(message => message.classList.contains("user") ? "question" : message.classList.contains("finder-introductions") ? "cards" : "answer"));
       assert.deepEqual(await order(), ["question", "answer", "cards"]);

@@ -2,7 +2,7 @@ import "./dev-site.js";
 import { mountShopDirectory } from "./shop-directory.js";
 import { FinderPage } from "./finder.js";
 import { shops } from "./shop-registry.js";
-import { canCheckReservations, hasAgent, reservationPageUrl, shopPageUrl } from "./shop-data.js";
+import { canCheckReservations, canReserveByPhone, hasAgent, reservationPageUrl, shopPageUrl, shopPhoneUrl } from "./shop-data.js";
 
 const node = (tag, content, className) => {
   const element = document.createElement(tag);
@@ -74,7 +74,19 @@ export class App {
       actions.append(reserve);
     }
     card.append(actions);
+    App.appendPhone(card, shop);
     return card;
+  }
+
+  static appendPhone(card, shop) {
+    const href = shopPhoneUrl(shop);
+    if (!href) return;
+    const phone = node("p", undefined, "shop-phone");
+    const link = node("a", `${canReserveByPhone(shop) ? "電話で予約する" : "電話"}：${shop.phone}`);
+    link.href = href;
+    phone.append(link);
+    if (canReserveByPhone(shop)) phone.append(node("span", "電話でご予約いただけます。", "note"));
+    card.append(phone);
   }
 
   static renderIntroductions(state) {
@@ -185,6 +197,7 @@ export class App {
       cards.set(shop.id, card);
       card.append(node("span", `${shop.area} / ${shop.cuisine}`, "eyebrow"), node("h3", shop.name));
       if (shop.description) card.append(node("p", shop.description));
+      App.appendPhone(card, shop);
       const chat = node("button", "お店を開く", "candidate-chat");
       chat.type = "button";
       chat.addEventListener("click", () => {

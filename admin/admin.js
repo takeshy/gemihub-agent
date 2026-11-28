@@ -1,9 +1,9 @@
-import { canReserve, hasAgent, reservationPageUrl, shopPageUrl } from "/shop-data.js";
+import { canReserve, canReserveByPhone, hasAgent, reservationPageUrl, shopPageUrl, shopPhoneUrl } from "/shop-data.js";
 import { mountSiteEditor } from "/site-editor.js";
 import { mountChatDocuments } from "/chat-documents-ui.js";
 
 const $ = selector => document.querySelector(selector);
-const keys = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "description", "address", "reservationUrl"];
+const keys = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "description", "address", "phone", "reservationUrl"];
 const labels = { address: "住所（地図用）", name: "店名", area: "エリア", cuisine: "ジャンル", pageUrl: "店舗ページURL", networkUrl: "ネットワークURL", description: "紹介文", reservationUrl: "予約ページURL" };
 const statuses = { connected: "接続OK", "needs-review": "要確認", error: "エラー" };
 let state = { shops: [], cache: {} };
@@ -56,6 +56,12 @@ function render() {
   state.shops.forEach((shop, index) => {
     const row = element("tr");
     for (const value of [shop.name, shop.area, shop.cuisine, new URL(shop.pageUrl).origin]) row.append(element("td", value));
+    const phone = element("td");
+    if (shopPhoneUrl(shop)) {
+      const link = element("a", shop.phone); link.href = shopPhoneUrl(shop); phone.append(link);
+      if (canReserveByPhone(shop)) phone.append(element("div", "電話予約可", "note"));
+    } else phone.textContent = "未登録";
+    row.append(phone);
     const info = state.cache[shop.id] || {};
     const status = element("td");
     const badge = element("span", info.status === "connected" && !hasAgent(shop) ? "情報取得済み" : statuses[info.status] || "要確認", `badge ${info.status || ""}`);
@@ -92,6 +98,7 @@ async function move(index, direction) {
 function fields() {
   const shop = Object.fromEntries(keys.map(key => [key, $("#shop-form").elements.namedItem(key).value.trim()]));
   shop.reservationEnabled = $("#shop-form").elements.namedItem("reservationEnabled").checked;
+  shop.phoneReservationEnabled = $("#shop-form").elements.namedItem("phoneReservationEnabled").checked;
   if (!shop.reservationEnabled) delete shop.reservationUrl;
   return shop;
 }
@@ -103,6 +110,7 @@ function reservationFields() {
 function fill(shop) {
   for (const key of keys) $("#shop-form").elements.namedItem(key).value = shop[key] || "";
   $("#shop-form").elements.namedItem("reservationEnabled").checked = !!shop.pageUrl && canReserve(shop);
+  $("#shop-form").elements.namedItem("phoneReservationEnabled").checked = shop.phoneReservationEnabled === true;
   reservationFields();
 }
 function showMetadata() {

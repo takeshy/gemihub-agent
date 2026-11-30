@@ -9,6 +9,10 @@ import { origin } from "../../apps/shop/server/auth.ts";
 import { Store, type Shop } from "../../apps/shop/server/store.ts";
 import { seedRestaurantDemo } from "../../apps/shop/scripts/seed-restaurant-demo.ts";
 import { decorateRestaurant } from "./challenge-theme.ts";
+import { englishRestaurant, seedChallengeArticles } from "./challenge-content.ts";
+import { localeForRequest, requestLocale } from "../../apps/shop/server/i18n.ts";
+import type { StorefrontTranslation } from "../../apps/shop/server/storefront-build.tsx";
+import { standardTheme, defaultAppearance } from "../../apps/shop/shared/theme-editing.ts";
 import { renderChallengeRetail } from "./challenge-retail.ts";
 
 // Recovered from the former challenge demo image. The database and mail sink are isolated from dev accounts.
@@ -20,6 +24,7 @@ export async function createChallengeDemo() {
   const shopOrigin = origin();
   const demoArea = "神奈川県横浜市港北区大倉山";
   const store = new Store(":memory:");
+  const english = new Map<string, StorefrontTranslation>();
   const { shops: restaurants } = await seedRestaurantDemo(store);
   const restaurantSlugs = new Set(restaurants);
   for (const shop of await store.list<Shop>("shop")) {
@@ -31,6 +36,7 @@ export async function createChallengeDemo() {
     shop.published = shopSchema.parse(shop.published);
     shop.published.header.imageUrl = `${shopOrigin}/s/${shop.slug}/demo-photo.webp`;
     await store.saveShop(shop);
+    english.set(shop.id, { config: englishRestaurant(shop.published, shop.slug), posts: await seedChallengeArticles(store, shop.id, shop.slug) });
   }
 
   const retail = {
@@ -47,21 +53,33 @@ export async function createChallengeDemo() {
   ].map(async ([path, file]) => [path, await readFile(new URL(`./challenge-assets/${file}`, import.meta.url))] as const)));
   const retailConfig = shopSchema.parse({ ...structuredClone(sample), name: retail.name, industry: "other",
     description: `作家の器、手帳、紙雑貨、贈り物用の文具を扱う架空のデモ店舗。`, address: demoArea,
-    products: retail.products, menus: [], staff: [], ownerBooking: true,
+    appearance: { ...defaultAppearance, theme: { ...standardTheme,
+      headerHtml: '<header class="komado-article-header"><slot name="title"></slot><slot name="navigation"></slot></header>',
+      headerCss: '.komado-article-header { border-top: 3px double #554961; padding: 1rem; } .komado-article-header .public-nav a[href*="pane=contact"] { display: none; }',
+      css: ':root { --cream: #f4eddf; --ink: #292635; --green: #563f65; }',
+    } },
+    products: retail.products, menus: [], staff: [], ownerBooking: true, reservationsEnabled: false,
     hours: { start: "12:00", end: "21:00", closedWeekdays: [0, 1, 2, 3, 4, 5], holidays: [] },
   });
   await store.saveShop({ id: "challenge-komado", slug: "komado", owner: "komado-owner@example.com",
     published: retailConfig, publication: "public", draft: null, revision: 1, history: [] });
-  const guide = storefrontAssistant({ slug: "komado", config: retailConfig }, appSite(shopOrigin, "komado"));
+  const retailEn = { name: "Komado Ceramics & Stationery", area: "Okurayama, Kohoku Ward, Yokohama", hours: "Saturdays, noon to 9 pm",
+    products: ["Handmade ceramics", "Planners", "Paper goods", "Stationery gifts"] };
+  const configEn = { ...retailConfig, name: retailEn.name, description: "Handmade ceramics and stationery for daily use and gifts.", address: retailEn.area, products: retailEn.products };
+  english.set("challenge-komado", { config: configEn, posts: await seedChallengeArticles(store, "challenge-komado", "komado") });
+  const retailPages = Object.fromEntries((["ja", "en"] as const).map(locale => requestLocale.run(locale, () => {
+    const en = locale === "en";
+    const guide = storefrontAssistant({ slug: "komado", config: en ? configEn : retailConfig }, appSite(shopOrigin, "komado"));
+    return [locale, { csp: guide.csp, html: renderChallengeRetail(retailBase, en ? retailEn : retail, guide, en) }];
+  })));
   function json(res: ServerResponse, value: unknown) {
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify(value));
   }
-  const retailPage = renderChallengeRetail(retailBase, retail, guide);
 
   // Run the real restaurant booking flow with an in-memory database and a mail sink.
   const demoMail = async () => {};
-  const server = createApp(store, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, demoMail);
+  const server = createApp(store, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, demoMail, undefined, english);
   const [serveRestaurant] = server.listeners("request");
   server.removeListener("request", serveRestaurant as (...args: unknown[]) => void);
   server.removeAllListeners("upgrade");
@@ -76,8 +94,13 @@ export async function createChallengeDemo() {
       return;
     }
     if (read && (path === retailBase || path === `${retailBase}/`)) {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": guide.csp });
-      res.end(req.method === "HEAD" ? undefined : retailPage);
+      const page = retailPages[localeForRequest(req)];
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": page.csp, Vary: "Accept-Language, Cookie, X-Gemihub-Language" });
+      res.end(req.method === "HEAD" ? undefined : page.html);
+      return;
+    }
+    if (read && /^\/s\/komado\/(?:blogs|announcements|_assets)(?:\/|$)/.test(path)) {
+      serveRestaurant(req, res);
       return;
     }
     if (path.startsWith(`${agentBase}/`) && (read || path === `${agentBase}/mcp` && (req.method === "POST" || req.method === "OPTIONS"))) {

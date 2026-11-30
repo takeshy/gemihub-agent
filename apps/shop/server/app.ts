@@ -169,7 +169,7 @@ import { liveValue, updateLiveValue, type LiveSection, type AiSection } from "./
 import { editorIndex, contentHash } from "./editor-sync.ts";
 import { createPageWithAI, mergePageWithAI, messageSchema, profileSchema, themeProfileSchema } from "./page-ai.ts";
 import { pageSchema, headerPartSchema, footerPartSchema } from "./pages.ts";
-import { buildStorefront, canonicalBase, storefrontAssetName, storefrontAssetObject, storefrontAssetType, storefrontFile, storefrontGarbage, storefrontObject, storefrontRenderer, storefrontRetainedReleases, storefrontShell, writeStorefront, type StorefrontRelease } from "./storefront-build.tsx";
+import { buildStorefront, canonicalBase, storefrontAssetName, storefrontAssetObject, storefrontAssetType, storefrontFile, storefrontGarbage, storefrontObject, storefrontRenderer, storefrontRetainedReleases, storefrontShell, writeStorefront, translatedPosts, type StorefrontTranslation, type StorefrontRelease } from "./storefront-build.tsx";
 import { bucketStorefrontFiles, memoryStorefrontFiles, type StorefrontFiles } from "./storefront-files.ts";
 import { releaseScopeSchema, scopedSource, scopedConfig, same, type ReleaseScope } from "./pages.ts";
 import { calendarGateway, calendarScope, connections, connectOwnerCalendar, bookingCalendars, availableSlots, nextAvailableSlots, type CalendarConnection, type CalendarGateway } from "./calendar.ts";
@@ -331,7 +331,9 @@ export function createApp(
   phoneConnector?: PhoneConnector,
   platformSend?: PlatformMailer,
   shopObjects?: StorefrontFiles,
+  englishStorefronts?: ReadonlyMap<string, StorefrontTranslation>,
 ) {
+  const translationFor = (shopId: string) => getLocale() === "en" ? englishStorefronts?.get(shopId) : undefined;
   const logs = new ShopLogs(store);
   const managedAi = publicAi({ ...(store.memory ? { state: memoryAiState() } : {}) });
   paymentGateway = loggedPaymentGateway(paymentGateway, logs);
@@ -625,7 +627,7 @@ export function createApp(
       if (!shop.published) return;
       try {
         const posts = await postsFor(shop);
-        const build = buildStorefront(shop, publicPosts(posts), origin(), await storefrontShell(), await storefrontImages(shop, posts), previousBookings);
+        const build = buildStorefront(shop, publicPosts(posts), origin(), await storefrontShell(), await storefrontImages(shop, posts), previousBookings, englishStorefronts?.get(shop.id));
         return await writeStorefront(pageFiles, shop.id, build, shop.storefrontRelease);
       } catch (error) {
         reportError(error);
@@ -1424,7 +1426,7 @@ export function createApp(
       if (agentRoute) {
         const agentShop = publicHost ? hosted : allShops.find(shop => shop.slug === agentRoute.slug);
         if (agentShop?.published && supportsShopAgent(agentShop.published) && agentShop.publication !== "provisional")
-          return await agentic.handle(req, res, { id: agentShop.id, slug: agentShop.slug, config: agentShop.published }, agentRoute, publicHost ? { origin: `https://${host}`, base: "" } : appSite(origin(), agentShop.slug));
+          return await agentic.handle(req, res, { id: agentShop.id, slug: agentShop.slug, config: translationFor(agentShop.id)?.config || agentShop.published }, agentRoute, publicHost ? { origin: `https://${host}`, base: "" } : appSite(origin(), agentShop.slug));
         // On a shop's own host these paths may belong to its other pages; under /s/<slug> nothing else lives here.
         if (!publicHost) return json(res, { error: tr("見つかりません") }, 404);
       }
@@ -4036,7 +4038,7 @@ export function createApp(
             }
             if (paidCancellation[2] === "cancel-quote") fail(404, tr("支払い済みの予約がありません"));
           }
-          const livePosts = publicPosts(await postsFor(shop));
+          const livePosts = translatedPosts(publicPosts(await postsFor(shop)), translationFor(shop.id));
           if (action === "posts" && method === "GET") {
             const category = postCategorySchema
               .optional()
@@ -4096,14 +4098,15 @@ export function createApp(
             return ({ profile });
           }
           if (!action && method === "GET") {
+            const displayConfig = translationFor(shop.id)?.config || config;
             const isCustomer = !!visitor;
             const profile = isCustomer ? await ownProfile() : undefined;
             const previousBookings = config.industry === "other" && !reservationsEnabled(config) && await store.hasPreviousBookings(shop);
             return ({
               config:
                 user?.email === shop.owner && user.authMethod !== "email" && !publicHost
-                  ? config
-                  : { ...config, catalogProducts: config.catalogProducts?.filter(product => product.active), notificationEmail: undefined },
+                  ? displayConfig
+                  : { ...displayConfig, catalogProducts: displayConfig.catalogProducts?.filter(product => product.active), notificationEmail: undefined },
               shopId: shop.id,
               canEdit: user?.email === shop.owner && user.authMethod !== "email" && !publicHost,
               isOperator: await operator(user, shop),
@@ -4665,7 +4668,7 @@ export function createApp(
             }
             // The agent bundle is served only for public shops.
             if (shop.published && supportsShopAgent(shop.published) && shop.publication !== "provisional") {
-              const assistant = storefrontAssistant({ slug: shop.slug, config: shop.published }, publicHost ? { origin: `https://${host}`, base: "" } : appSite(origin(), shop.slug), category === "reserve");
+              const assistant = storefrontAssistant({ slug: shop.slug, config: translationFor(shop.id)?.config || shop.published }, publicHost ? { origin: `https://${host}`, base: "" } : appSite(origin(), shop.slug), category === "reserve");
               data = Buffer.from(data.toString().replace(/<html\b/, () => `<html${assistant.attributes}`).replace("</head>", () => `${assistant.head}</head>`).replace("</body>", () => `${assistant.body}</body>`));
               if (assistant.frameable) res.removeHeader("X-Frame-Options");
               res.setHeader("Content-Security-Policy", assistant.csp);

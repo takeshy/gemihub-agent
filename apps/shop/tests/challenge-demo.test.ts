@@ -21,16 +21,34 @@ test("recovered four-store demo serves pages/photos/current agents and keeps man
   });
   assert.deepEqual((await call("/healthz")).json, { ok: true, shops: ["akari", "trattoria-sole", "kanton-ryu", "komado"] });
   const storefronts = {
-    akari: { name: "炉端 灯", heading: "炭火のコースと一品", detail: "同じ厨房でえびを扱います。" },
-    "trattoria-sole": { name: "トラットリア ソーレ", heading: "薪窯から、テーブルへ", detail: "小麦粉・トマト・モッツァレラ・バジル" },
-    "kanton-ryu": { name: "広東 龍", heading: "円卓を囲むコース", detail: "4〜16名様" },
-    komado: { name: "こまど", heading: "店頭に並ぶもの", detail: "土曜 12:00〜21:00" },
+    akari: { name: "炉端 灯", englishName: "Robata Akari", heading: "炭火のコースと一品", detail: "同じ厨房でえびを扱います。" },
+    "trattoria-sole": { name: "トラットリア ソーレ", englishName: "Trattoria Sole", heading: "薪窯から、テーブルへ", detail: "小麦粉・トマト・モッツァレラ・バジル" },
+    "kanton-ryu": { name: "広東 龍", englishName: "Cantonese Ryu", heading: "円卓を囲むコース", detail: "4〜16名様" },
+    komado: { name: "こまど", englishName: "Komado Ceramics &amp; Stationery", heading: "店頭に並ぶもの", detail: "土曜 12:00〜21:00" },
   };
-  for (const [slug, { name, heading, detail }] of Object.entries(storefronts)) {
+  for (const [slug, { name, englishName, heading, detail }] of Object.entries(storefronts)) {
     const page = await call(`/s/${slug}/`);
     const html = page.body.toString();
     assert.equal(page.status, 200);
     for (const text of [name, heading, detail, "架空"]) assert.ok(html.includes(text), `${slug}: ${text}`);
+    const enHome = (await call(`/s/${slug}/?lang=en`)).body.toString();
+    assert.match(enHome, /<html[^>]* lang="en"/);
+    assert.ok(enHome.includes(`<h1>${englishName}</h1>`));
+    assert.ok(!enHome.includes(heading));
+    for (const category of ["blogs", "announcements"]) {
+      const titles = [];
+      for (const language of ["ja", "en"]) {
+        const archive = await call(`/s/${slug}/${category}?lang=${language}`);
+        assert.equal(archive.status, 200);
+        const link = archive.body.toString().match(new RegExp(`href="(/s/${slug}/${category}/[a-z0-9-]+\\?lang=${language})">([^<]+)</a>`));
+        assert.ok(link, `article in ${slug}/${category} (${language})`);
+        const article = await call(link[1]);
+        assert.equal(article.status, 200);
+        assert.ok(article.body.toString().includes(`<h1>${link[2]}</h1>`));
+        titles.push(link[2]);
+      }
+      assert.notEqual(titles[0], titles[1]);
+    }
     const photo = await call(`/s/${slug}/demo-photo.webp`);
     assert.equal(photo.status, 200); assert.equal(photo.headers["content-type"], "image/webp");
     assert.deepEqual(photo.body, await readFile(new URL(`../../../infra/dev/challenge-assets/${slug}.webp`, import.meta.url)));
@@ -65,6 +83,10 @@ test("recovered four-store demo serves pages/photos/current agents and keeps man
       assert.equal((await call(`/s/${slug}/agent/voice-turn.js`)).status, 200);
       const state = (await call(`/api/public/${slug}`)).json;
       assert.equal(state.config.seating.confirmationCall, false);
+      const translated = (await call(`/api/public/${slug}?lang=en`)).json.config;
+      assert.equal(translated.name, englishName);
+      assert.deepEqual(translated.menus.map((menu: { id: string }) => menu.id), state.config.menus.map((menu: { id: string }) => menu.id));
+      for (const menu of translated.menus) assert.doesNotMatch([menu.name, ...menu.ingredients, menu.allergenNote].join(" "), /[ぁ-ヿ一-龯]/u);
     }
   }
   for (const path of ["/", "/api/shops", "/api/workspace", "/api/ai/config", "/s/num05/", "/s/akari-other/"]) assert.equal((await call(path)).status, 404, path);

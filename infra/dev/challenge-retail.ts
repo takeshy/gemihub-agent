@@ -1,15 +1,16 @@
 import type { storefrontAssistant } from "../../apps/shop/server/agentic.ts";
+import { storefrontNavigationHead } from "../../apps/shop/server/storefront-build.tsx";
 import { escapeHtml } from "../../apps/shop/server/artifacts.ts";
 
 type RetailDetails = { name: string; area: string; hours: string; products: string[] };
 type Guide = Pick<ReturnType<typeof storefrontAssistant>, "attributes" | "head" | "body">;
 
-export function renderChallengeRetail(base: string, retail: RetailDetails, guide: Guide) {
+export function renderChallengeRetail(base: string, retail: RetailDetails, guide: Guide, en = false) {
   const name = escapeHtml(retail.name);
   const products = retail.products.map(item => `<li>${escapeHtml(item)}</li>`).join("");
   return `<!doctype html>
-  <html lang="ja"${guide.attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${name}</title><meta name="description" content="作家の器、手帳、紙雑貨、贈り物用の文具を扱う架空のデモ店舗。">
+  <html lang="${en ? "en" : "ja"}"${guide.attributes}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  ${storefrontNavigationHead}<title>${name}</title><meta name="description" content="${en ? "A fictional shop for handmade ceramics, planners, paper goods and stationery gifts." : "作家の器、手帳、紙雑貨、贈り物用の文具を扱う架空のデモ店舗。"}">
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #f4eddf; color: #292635; font: 1rem/1.65 "BIZ UDPGothic", system-ui, sans-serif; }
@@ -45,26 +46,27 @@ export function renderChallengeRetail(base: string, retail: RetailDetails, guide
       .komado-photo { min-height: 0; aspect-ratio: 16 / 10; }
     }
   </style>${guide.head}</head><body>
-  <main class="komado">
+  <main id="root" class="komado">
     <header class="komado-mast">
-      <p class="komado-area">横浜・大倉山の雑貨店</p>
+      <nav class="language-switcher" aria-label="Language / 言語"><a href="${base}/?lang=ja" lang="ja"${en ? "" : ' aria-current="true"'}>日本語</a> <a href="${base}/?lang=en" lang="en"${en ? ' aria-current="true"' : ""}>English</a></nav>
+      <p class="komado-area">${en ? "Ceramics and stationery in Okurayama, Yokohama" : "横浜・大倉山の雑貨店"}</p>
       <div class="komado-title">
         <h1>${name}</h1>
-        <nav class="komado-nav" aria-label="ページ内案内"><a href="#products">取扱品</a><a href="#visit">営業時間・場所</a></nav>
+        <nav class="komado-nav" aria-label="${en ? "Shop navigation" : "ページ内案内"}"><a href="#products">${en ? "Products" : "取扱品"}</a><a href="#visit">${en ? "Hours and location" : "営業時間・場所"}</a><a href="${base}/blogs?lang=${en ? "en" : "ja"}">${en ? "Blog" : "ブログ"}</a><a href="${base}/announcements?lang=${en ? "en" : "ja"}">${en ? "Announcements" : "お知らせ"}</a></nav>
       </div>
     </header>
     <div class="komado-showcase">
       <section id="products" class="komado-catalog" aria-labelledby="komado-catalog-heading">
-        <h2 id="komado-catalog-heading">店頭に並ぶもの</h2>
-        <p class="komado-intro">毎日使う器と、手に取りたくなる紙もの。</p>
+        <h2 id="komado-catalog-heading">${en ? "On our shelves" : "店頭に並ぶもの"}</h2>
+        <p class="komado-intro">${en ? "Everyday ceramics and paper goods you will want to pick up and use." : "毎日使う器と、手に取りたくなる紙もの。"}</p>
         <ul class="komado-products">${products}</ul>
       </section>
-      <figure class="komado-photo"><img src="${base}/demo-photo.webp" alt="作家の器や紙ものが並ぶ棚"><figcaption>商品のイメージ</figcaption></figure>
+      <figure class="komado-photo"><img src="${base}/demo-photo.webp" alt="${en ? "A shelf of handmade ceramics and paper goods" : "作家の器や紙ものが並ぶ棚"}"><figcaption>${en ? "Product illustration" : "商品のイメージ"}</figcaption></figure>
     </div>
     <section id="visit" class="komado-visit" aria-labelledby="komado-visit-heading">
-      <div><h2 id="komado-visit-heading">営業時間・場所</h2><p><strong>${escapeHtml(retail.hours)}</strong></p><p>${escapeHtml(retail.area)}</p></div>
-      <figure class="komado-place"><img src="${base}/okurayama.webp" alt=""><figcaption>大倉山の梅園</figcaption></figure>
+      <div><h2 id="komado-visit-heading">${en ? "Hours and location" : "営業時間・場所"}</h2><p><strong>${escapeHtml(retail.hours)}</strong></p><p>${escapeHtml(retail.area)}</p></div>
+      <figure class="komado-place"><img src="${base}/okurayama.webp" alt=""><figcaption>${en ? "Okurayama plum garden" : "大倉山の梅園"}</figcaption></figure>
     </section>
-    <p class="komado-demo">架空のデモ店舗</p>
+    <p class="komado-demo">${en ? "Fictional demo shop" : "架空のデモ店舗"}</p>
   </main>${guide.body}</body></html>`;
 }

@@ -52,7 +52,7 @@ export class ShopFrame {
     this.element("shop-error-text").textContent = reason;
     this.element("shop-error").hidden = false;
   }
-  remember() {
+  remember({ push = false, courseId } = {}) {
     try {
       if (this.shop) this.storage?.setItem(STORAGE_KEY, JSON.stringify({ id: this.shop.id, target: this.target }));
       else this.storage?.removeItem(STORAGE_KEY);
@@ -60,7 +60,10 @@ export class ShopFrame {
     const url = new URL(location.href);
     if (this.shop) { url.searchParams.set("shop", this.shop.id); url.searchParams.set("view", this.target); }
     else { url.searchParams.delete("shop"); url.searchParams.delete("view"); }
-    history.replaceState(null, "", url.pathname + url.search + url.hash);
+    const shopFrame = this.shop ? { fromGuide: push || history.state?.shopFrame?.fromGuide === true, courseId } : null;
+    const state = { ...history.state, shopFrame };
+    if (push) history.pushState(state, "", url);
+    else history.replaceState(state, "", url);
   }
   remembered() {
     try {
@@ -78,7 +81,7 @@ export class ShopFrame {
     this.voicePanelOpen = open;
     this.post({ type: "gemihub:voice-panel", shop: this.frameSlug || this.shop?.id, open });
   }
-  open(id, { target = "shop", courseId } = {}) {
+  open(id, { target = "shop", courseId, restoring = false } = {}) {
     const shop = typeof id === "string" ? this.find(id) : null;
     if (!shop || !["shop", "reserve"].includes(target)) {
       const reason = "指定されたお店は登録されていません。登録店の一覧から選んでください。";
@@ -87,20 +90,21 @@ export class ShopFrame {
     }
     if (target === "reserve" && !canCheckReservations(shop)) return { ok: false, reason: "この店の予約情報は取得できません。店舗サイトをご覧ください。" };
     if (!hasAgent(shop)) return { ok: false, reason: "このお店は店舗サイトのリンクから開いてください。" };
-    if (!this.shop) { this.previousScroll = scrollY; this.previousFocus = document.activeElement; }
+    const fromGuide = !this.shop;
+    if (fromGuide) { this.previousScroll = scrollY; this.previousFocus = document.activeElement; }
     this.endRelay();
     this.shop = shop;
     this.frameSlug = null;
     this.target = target;
+    this.remember({ push: fromGuide && !restoring, courseId });
     this.element("shop-error").hidden = true;
     const framed = this.getPage().framedShopUrl(shop.id, target, courseId);
     this.conditions = framed.conditions;
     const previous = this.element("shop-page-frame");
     const frame = previous.cloneNode(false);
-    frame.removeAttribute("src");
-    previous.replaceWith(frame);
     frame.title = `${shop.name}${target === "reserve" ? "の予約ページ" : "のページ"}`;
     frame.src = framed.url;
+    previous.replaceWith(frame);
     this.element("shop-page-newtab").href = framed.url;
     const status = this.element("shop-page-status");
     status.dataset.state = "loading";
@@ -111,12 +115,11 @@ export class ShopFrame {
       status.dataset.state = "failed";
       status.textContent = "店舗ページを表示できたか確認できませんでした。表示されない場合は別タブで開いてください。別タブでは親のAIは自動では使えません。";
     }, FRAME_WAIT_MS);
-    this.remember();
     this.render();
     this.element("shop-close").focus();
     return { ok: true, shop: shop.name, target, conditionsPassed: !!framed.conditions, note: "お店のページを開きました。商品・サービスや予約対応は、お店のページで確認できます。" };
   }
-  close() {
+  close({ restoring = false } = {}) {
     if (!this.shop) return;
     this.endRelay();
     clearTimeout(this.frameTimer);
@@ -126,10 +129,17 @@ export class ShopFrame {
     const frame = previous.cloneNode(false);
     frame.removeAttribute("src");
     previous.replaceWith(frame);
-    this.remember();
+    if (!restoring && history.state?.shopFrame?.fromGuide) history.back();
+    else this.remember();
     this.render();
-    this.previousFocus?.focus({ preventScroll: true });
-    scrollTo(0, this.previousScroll || 0);
+    const restorePosition = () => {
+      if (this.shop) return;
+      this.previousFocus?.focus({ preventScroll: true });
+      scrollTo(0, this.previousScroll || 0);
+    };
+    // The browser can restore fragment focus and scroll after dispatching popstate.
+    if (restoring) requestAnimationFrame(restorePosition);
+    else restorePosition();
   }
   endRelay({ keepVoice = false } = {}) {
     if (!keepVoice && this.voicePending) { this.voicePending.reject(new Error("お店の音声会話を終了しました。")); this.voicePending = null; }
@@ -206,20 +216,26 @@ export class ShopFrame {
       signal?.addEventListener("abort", abort, { once: true }); connect();
     });
   }
-  mount() {
-    this.element("shop-close").addEventListener("click", () => this.close());
-    window.addEventListener("message", event => this.onMessage(event));
-    window.addEventListener("pagehide", () => this.endRelay());
+  restoreLocation(initial = false) {
     const requested = requestedShop(location.search);
-    const saved = this.remembered();
+    const saved = initial && requested === null && history.state?.shopFrame === undefined ? this.remembered() : null;
+    const id = requested ?? saved?.id;
+    const target = new URLSearchParams(location.search).get("view") || saved?.target || "shop";
     if (requested === undefined) {
       this.showError("お店の指定が正しくありません。登録店の一覧から選んでください。");
-      this.remember();
-    } else {
-      const id = requested || saved?.id;
-      const target = new URLSearchParams(location.search).get("view") || saved?.target || "shop";
-      if (id && !this.open(id, { target }).ok) this.remember();
+    } else if (id) {
+      if (this.shop?.id === id && this.target === target) return;
+      if (this.open(id, { target, courseId: history.state?.shopFrame?.courseId, restoring: true }).ok) return;
     }
+    if (this.shop) this.close({ restoring: true });
+    else this.remember();
+  }
+  mount() {
+    this.element("shop-close").addEventListener("click", () => this.close());
+    window.addEventListener("popstate", () => this.restoreLocation());
+    window.addEventListener("message", event => this.onMessage(event));
+    window.addEventListener("pagehide", () => this.endRelay());
+    this.restoreLocation(true);
     this.render();
   }
 }

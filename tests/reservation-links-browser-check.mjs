@@ -33,7 +33,28 @@ try{
   page.on('request',r=>{if(r.url().startsWith(normal.pageUrl)&&r.isNavigationRequest()&&r.frame().parentFrame())embeddedNormal.push(r.url());});
   await context.route('https://normal.example/**',route=>route.fulfill({headers:{'X-Frame-Options':'DENY','Content-Security-Policy':"frame-ancestors 'none'"},contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><title>普通の店舗</title><p>店舗サイト</p>'}));
   await context.route('https://agent.example/**',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><meta charset="utf-8"><title>予約連携店</title><p>予約画面</p>'}));
-  await page.goto(base);await page.waitForFunction(()=>!!window.__nsweb?.engine&&!document.querySelector('#ai-settings-open').disabled);
+  await page.goto(normal.pageUrl);
+  const guideUrl = base + '/?lang=ja#registered-shops';
+  await page.goto(guideUrl);await page.waitForFunction(()=>!!window.__nsweb?.engine&&!document.querySelector('#ai-settings-open').disabled);
+  const openShop = page.locator('#shop-list [data-shop-id="agent"] .candidate-chat');
+  await openShop.click();
+  const shopView = page.url();
+  await expect(page.frameLocator('#shop-page-frame').getByText('予約画面')).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(guideUrl);
+  await expect(openShop).toBeFocused();
+  await expect(page.locator('#shop-page-panel')).toBeHidden();
+  await page.goForward();
+  await expect(page).toHaveURL(shopView);
+  await expect(page.frameLocator('#shop-page-frame').getByText('予約画面')).toBeVisible();
+  await page.reload();
+  await expect(page.frameLocator('#shop-page-frame').getByText('予約画面')).toBeVisible();
+  await page.locator('#shop-close').click();
+  await expect(page).toHaveURL(guideUrl);
+  await page.goBack();
+  await expect(page).toHaveURL(normal.pageUrl);
+  await page.goForward();
+  await expect(openShop).toBeVisible();
   await page.evaluate(async()=>{const {App}=await import('./script.js');App.page.showIntroductions({shopIds:['normal','agent','information']});});
   const plain=page.locator('.shop-introduction[data-shop-id="normal"]');await expect(plain).toBeVisible();await expect(plain.locator('.candidate-button')).toHaveCount(0);await expect(plain).not.toContainText('予約ページあり');
   const links=await plain.locator('a').evaluateAll(links=>links.map(a=>a.href));assert.deepEqual(links,[normal.pageUrl]);
@@ -49,6 +70,14 @@ try{
   const refused=await page.evaluate(async()=>{const {App}=await import('./script.js');return App.shopFrame.open('normal',{target:'reserve'});});assert.equal(refused.ok,false);await expect(page.locator('#shop-page-frame')).not.toHaveAttribute('src',/.+/);
   await page.screenshot({path:`test-results/reservation-links/finder-${width}.png`,fullPage:true});assert.deepEqual(errors,[]);
   await page.goto(`${base}/?shop=normal&view=reserve`);await page.waitForFunction(()=>!!window.__nsweb?.engine&&!document.querySelector('#ai-settings-open').disabled);await expect(page.locator('#shop-page-frame')).not.toHaveAttribute('src',/.+/);assert.deepEqual(embeddedNormal,[]);
-  console.log(`${width}px: unlinked bookings hidden; normal site opens in a tab despite DENY; linked bookings work; unknown availability and restored unsupported routes have no booking frame.`);await context.close();
+  await page.goto(normal.pageUrl);
+  await page.goto(`${base}/?shop=agent&view=shop`);
+  await expect(page.frameLocator('#shop-page-frame').getByText('予約画面')).toBeVisible();
+  await page.locator('#shop-close').click();
+  await expect(page).toHaveURL(base + '/');
+  await expect(openShop).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(normal.pageUrl);
+  console.log(`${width}px: shop Back, Forward, reload and direct links work; only supported bookings open in a frame.`);await context.close();
  }
 }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

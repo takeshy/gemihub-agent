@@ -52,7 +52,14 @@ test("recovered four-store demo serves pages/photos/current agents and keeps man
       assert.equal((await call(`/s/${slug}/agent/shop_guide.network.json`)).status, 200);
     }
     if (slug !== "komado") {
-      assert.equal((await call(`/s/${slug}/reserve`)).status, 200);
+      for (const path of ["", "/reserve", "/announcements"]) {
+        const response = path ? await call(`/s/${slug}${path}`) : page;
+        assert.equal(response.status, 200);
+        const nav = response.body.toString().match(/<nav class="public-nav">([\s\S]*?)<\/nav>/)![1];
+        const selected = [...nav.matchAll(/<a aria-current="page" href="([^"]+)"/g)].map(match => match[1]);
+        assert.deepEqual(selected, [`/s/${slug}${path}?lang=ja`]);
+      }
+      assert.ok(!html.includes('a[href*="/reserve"]'), "the reservation link must not be highlighted on every page");
       assert.match((await call(`/s/${slug}/agent/site.js`)).body.toString(), /voice-bridge/);
       assert.equal((await call(`/s/${slug}/agent/voice-bridge.js`)).status, 200);
       assert.equal((await call(`/s/${slug}/agent/voice-turn.js`)).status, 200);

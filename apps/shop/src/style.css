@@ -963,6 +963,9 @@ pre {
   padding: 12px 20px;
   font-size: 12px;
 }
+.public-nav a[aria-current="page"] {
+  border-bottom: 2px solid currentColor;
+}
 .public-nav .active {
   border-bottom: 2px solid #53794b;
   background: none !important;

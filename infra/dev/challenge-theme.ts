@@ -16,7 +16,7 @@ const commonHeader = `
   .store-mast .public-nav { margin: 0; padding: .45rem 0; gap: .25rem .8rem; }
   .store-mast .public-nav a { padding: .65rem .75rem; color: inherit; font-size: .875rem; font-weight: 650; }
   .store-mast .public-nav a:hover { text-decoration: underline; text-underline-offset: .25em; }
-  .store-mast .public-nav a[href*="/reserve"] { background: var(--nav-action, var(--green)); color: var(--nav-action-ink, white); }
+  .store-mast .public-nav a[aria-current="page"] { background: var(--nav-action, var(--green)); color: var(--nav-action-ink, white); }
 `;
 const commonAbout = `
   .store-about { margin-inline: auto; max-width: 74rem; }
@@ -108,7 +108,7 @@ const restaurants = {
       .sole-name [data-design-slot=subtitle] { max-width: 42rem; margin: auto; }
       .sole-name .sole-genre { color: #435b40; font-size: .85rem; }
       .sole-nav { max-width: 70rem; margin: 1.2rem auto 1rem; border-block: 1px solid #a7ad93; }
-      .sole-nav .public-nav a[href*="/reserve"] { border-radius: 2rem; }
+      .sole-nav .public-nav a[aria-current="page"] { border-radius: 2rem; }
       .sole-mast .sole-photo { margin-inline: auto; width: min(100%, 70rem); height: clamp(11rem, 32vw, 24rem); }
       .sole-photo .salon-image { object-position: 50% 58%; }
       .sole-mast .demo-note { max-width: 70rem; margin-inline: auto; text-align: left; }`,

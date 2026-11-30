@@ -60,3 +60,28 @@ test("routing accepts bounded recent context but rejects arbitrary schemas and o
   assert.equal(body.question, contextual.question);
   assert.deepEqual(body.shownShopIds, ["nail"]);
 });
+
+test("each published document is judged by its own Decisions question", () => {
+  const withDocuments = finderRoutingInputSchema.parse({ ...input, question: "大倉山でイベントある?", documents: [
+    { id: "event", name: "【イベント】チラシづくり講座", summary: "港北区役所で開催。最寄り駅は大倉山駅。" },
+    { id: "pool", name: "プールの利用案内", summary: "市民プールの営業時間" },
+  ] });
+  const request = finderDecisionRequest(withDocuments);
+  assert.equal(Object.keys(request.questions).length, 9);
+  assert.match(JSON.stringify(request.questions.document_0), /大倉山駅/);
+  const result = parseFinderDecision(withDocuments, answers({ intent: { type: "choice", choice: "documents", confidence: 0.95 }, documents: { type: "noul", noul: 0.97 },
+    document_0: { type: "noul", noul: 0.93 }, document_1: { type: "noul", noul: 0.4 } }));
+  assert.deepEqual(result.documentIds, ["event"]);
+  assert.equal(result.kind, "documents");
+  assert.deepEqual(parseFinderDecision(input, answers()).documentIds, []);
+  assert.equal(finderRoutingInputSchema.safeParse({ ...input, documents: Array.from({ length: 51 }, (_, i) => ({ id: `d${i}`, name: "n", summary: "s" })) }).success, false);
+});
+
+test("a confident document match survives an uncertain intent and blocks the shop-card shortcut", () => {
+  const withDocuments = finderRoutingInputSchema.parse({ ...input, documents: [{ id: "event", name: "講座", summary: "勉強会" }] });
+  const uncertain = parseFinderDecision(withDocuments, answers({ intent: { type: "choice", choice: "details", confidence: 0.45 }, document_0: { type: "noul", noul: 0.87 } }));
+  assert.equal(uncertain.kind, "other");
+  assert.deepEqual(uncertain.documentIds, ["event"]);
+  assert.equal(parseFinderDecision(withDocuments, answers({ document_0: { type: "noul", noul: 0.9 } })).fast, false);
+  assert.equal(parseFinderDecision(withDocuments, answers({ document_0: { type: "noul", noul: 0.05 } })).fast, true);
+});

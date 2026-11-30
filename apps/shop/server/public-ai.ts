@@ -144,8 +144,8 @@ export function publicAi({ env = process.env, fetch: fetchImpl = globalThis.fetc
         if (path === "/api/ai/v1/models" && req.method === "GET") { json(200, { object: "list", data: [{ id: model, object: "model" }] }); return true; }
         if (path === "/api/ai/finder-route" && req.method === "POST" && env.PUBLIC_AI_FINDER_ROUTING !== "false") {
           if (!allowedOrigins.includes(requestOrigin)) throw failure(403, tr("このサイトからAIを利用してください。"));
-          const parsed = finderRoutingInputSchema.safeParse(await body(req, 128 * 1024));
-          if (!parsed.success || new Set(parsed.data.shops.map(shop => shop.id)).size !== parsed.data.shops.length) throw failure(400, tr("メッセージの形式を確認してください。"));
+          const parsed = finderRoutingInputSchema.safeParse(await body(req, 512 * 1024));
+          if (!parsed.success || new Set(parsed.data.shops.map(shop => shop.id)).size !== parsed.data.shops.length || new Set(parsed.data.documents.map(document => document.id)).size !== parsed.data.documents.length) throw failure(400, tr("メッセージの形式を確認してください。"));
           await acquire(res);
           const controller = new AbortController();
           res.once("close", () => { if (!res.writableFinished) controller.abort(); });

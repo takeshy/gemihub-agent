@@ -11,12 +11,12 @@ const shops = [
 const tools = ["website_show_shop_introductions", "website_get_finder_state", "website_search_chat_documents", "website_confirm_shop_inquiries", "website_set_reservation_conditions", "website_show_candidates", "food_agent", "goods_agent"].map(name => ({ type: "function", function: { name, parameters: {} } }));
 const route = (changes = {}) => ({ kind: "introduction", language: "ja", shopIds: ["nail"], shopsCertain: true, needsInquiry: false, needsAvailability: false, needsDocuments: false, fast: true, ...changes });
 const request = { messages: [{ role: "system", content: "original full instructions" }, { role: "user", content: "ネイルサロンを探している" }], tools };
-function arrange(result, upstream = async value => value) {
+function arrange(result, upstream = async value => value, documents = []) {
   const trace = new TraceBus(), parentSpan = trace.start("agent", { isTopFrontMan: true });
   let decisions = 0, modelCalls = 0;
   const engine = { top: { llm: { chat: async value => { modelCalls++; return upstream(value); } } }, trace, byokKey: "session-not-provider-key" };
   const page = { shops, introductions: [] };
-  installFinderRouting(engine, { mode: "managed", config: { finderRouting: true } }, () => page, { fetch: async (_url, options) => {
+  installFinderRouting(engine, { mode: "managed", config: { finderRouting: true } }, () => page, { loadDocuments: async () => documents, fetch: async (_url, options) => {
     decisions++;
     const body = JSON.parse(options.body);
     assert.equal(body.shops.length, 3);
@@ -93,4 +93,29 @@ test("BYOK and downstream agents do not send requests to the site's Decisions en
   const original = engine.top.llm.chat;
   installFinderRouting(engine, { mode: "byok", config: { finderRouting: true } }, () => ({ shops }));
   assert.equal(engine.top.llm.chat, original);
+});
+
+test("documents matched by the classifier reach the model; unmatched or unknown ones do not", async () => {
+  const documents = [
+    { id: "event", name: "【イベント】チラシづくり講座", text: "# 講座\n最寄り駅は大倉山駅です。", updatedAt: "2026-11-30T00:00:00Z" },
+    { id: "pool", name: "プール", text: "市民プールの案内", updatedAt: "2026-11-30T00:00:00Z" },
+  ];
+  let sent;
+  const f = arrange(body => { sent = body; return Response.json(route({ kind: "documents", fast: false, shopIds: [], needsDocuments: true, documentIds: ["event"] })); }, async value => value, documents);
+  const routed = await f.chat({ messages: [{ role: "system", content: "original" }, { role: "user", content: "大倉山でイベントある?" }] });
+  assert.deepEqual(sent.documents.map(document => document.id), ["event", "pool"]);
+  assert.equal(sent.documents[0].summary, "講座 最寄り駅は大倉山駅です。");
+  assert.match(routed.messages[0].content, /Matched public documents[\s\S]*大倉山駅/);
+  assert.doesNotMatch(routed.messages[0].content, /市民プール/);
+  assert.deepEqual(routed.tools.map(tool => tool.function.name), ["website_search_chat_documents"]);
+  const unknown = arrange(route({ kind: "documents", fast: false, shopIds: [], documentIds: ["invented"] }), async value => value, documents);
+  assert.equal((await unknown.chat()).messages[0].content, request.messages[0].content);
+});
+
+test("an uncertain intent keeps the full request but still supplies confidently matched documents", async () => {
+  const documents = [{ id: "event", name: "【イベント】講座", text: "勉強会の案内", updatedAt: "2026-11-30T00:00:00Z" }];
+  const f = arrange({ ...route({ kind: "other", fast: false, shopIds: [], shopsCertain: false }), documentIds: ["event"] }, async value => value, documents);
+  const routed = await f.chat();
+  assert.deepEqual(routed.tools, tools);
+  assert.match(routed.messages[0].content, /^original full instructions\nMatched public documents[\s\S]*勉強会の案内/);
 });

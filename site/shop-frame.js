@@ -76,7 +76,7 @@ export class ShopFrame {
   setVoicePanelOpen(open) {
     if (this.voicePanelOpen === open) return;
     this.voicePanelOpen = open;
-    this.post({ type: "gemihub:voice-panel", shop: this.shop?.id, open });
+    this.post({ type: "gemihub:voice-panel", shop: this.frameSlug || this.shop?.id, open });
   }
   open(id, { target = "shop", courseId } = {}) {
     const shop = typeof id === "string" ? this.find(id) : null;
@@ -90,6 +90,7 @@ export class ShopFrame {
     if (!this.shop) { this.previousScroll = scrollY; this.previousFocus = document.activeElement; }
     this.endRelay();
     this.shop = shop;
+    this.frameSlug = null;
     this.target = target;
     this.element("shop-error").hidden = true;
     const framed = this.getPage().framedShopUrl(shop.id, target, courseId);
@@ -139,23 +140,29 @@ export class ShopFrame {
     const frame = this.element("shop-page-frame");
     if (!fromShopFrame(event, frame.contentWindow, this.shop)) return;
     const data = event.data;
-    if (data.shop === this.shop.id) {
-      if (data.type === "gemihub:voice-capabilities") { this.post({ type: "gemihub:voice-capabilities", shop: this.shop.id, available: typeof this.onVoiceOpen === "function", panelOpen: this.voicePanelOpen === true }); return; }
+    const pathSlug = new URL(this.shop.pageUrl).pathname.match(/^\/s\/([a-z0-9-]+)(?:\/|$)/)?.[1];
+    // A custom-domain storefront has no slug in its URL. Bind its first handshake to this frame.
+    if (!pathSlug && !this.frameSlug && ["gemihub:reserve-ready", "gemihub:relay-hello", "gemihub:voice-capabilities"].includes(data.type)
+      && typeof data.shop === "string" && /^[a-z0-9][a-z0-9-]{0,79}$/.test(data.shop)) this.frameSlug = data.shop;
+    if (pathSlug) this.frameSlug = pathSlug;
+    const slug = this.frameSlug;
+    if (slug && data.shop === slug) {
+      if (data.type === "gemihub:voice-capabilities") { this.post({ type: "gemihub:voice-capabilities", shop: slug, available: typeof this.onVoiceOpen === "function", panelOpen: this.voicePanelOpen === true }); return; }
       if (data.type === "gemihub:voice-open") { if (navigator.userActivation?.isActive) this.onVoiceOpen?.(); return; }
     }
     const pending = this.voicePending;
-    if (pending && data.channel === pending.channel && data.shop === this.shop.id) {
+    if (pending && data.channel === pending.channel && !!slug && data.shop === slug) {
       if (data.type === "gemihub:voice-ready") { pending.ready = true; this.post({ type: "gemihub:voice-question", channel: pending.channel, id: pending.id, question: pending.question }); return; }
       if (data.type === "gemihub:voice-review" && data.id === pending.id && typeof data.open === "boolean") { this.onVoiceReview?.(data.open); return; }
       if (data.type === "gemihub:voice-answer" && data.id === pending.id && typeof data.answer === "string" && data.answer.length <= 20000) { pending.resolve(data.answer); return; }
       if (data.type === "gemihub:voice-error" && data.id === pending.id) { pending.reject(new Error("この店の音声会話に接続できませんでした。店舗ページを確認してください。")); return; }
     }
     if (!hasAgent(this.shop) && data.type !== "gemihub:reserve-ready") return;
-    if (data.type === "gemihub:reserve-ready" && data.version === 1 && data.shop === this.shop.id) {
+    if (data.type === "gemihub:reserve-ready" && data.version === 1 && !!slug && data.shop === slug) {
       clearTimeout(this.frameTimer);
       this.element("shop-page-status").dataset.state = "ready";
       this.element("shop-page-status").textContent = "";
-    } else if (data.type === "gemihub:relay-hello" && data.version === 1 && data.shop === this.shop.id) {
+    } else if (data.type === "gemihub:relay-hello" && data.version === 1 && !!slug && data.shop === slug) {
       // The visitor opens the shop's AI from its own button. No key is sent to the frame.
       this.endRelay({ keepVoice: true });
       if (!this.relay.ready()) {
@@ -193,7 +200,7 @@ export class ShopFrame {
       const abort = () => { this.post({ type: "gemihub:voice-cancel", channel, id }); cleanup(); reject(new Error("音声の質問を中止しました。")); };
       const pending = { channel, id, question, ready: false, resolve: answer => { cleanup(); resolve(answer); }, reject: error => { cleanup(); reject(error); } };
       this.voicePending = pending;
-      const connect = () => { if (!pending.ready) this.post({ type: "gemihub:voice-connect", channel, shop: this.shop?.id }); };
+      const connect = () => { if (!pending.ready) this.post({ type: "gemihub:voice-connect", channel, shop: this.frameSlug || this.shop?.id }); };
       const retry = setInterval(connect, 500);
       const timeout = setTimeout(() => { this.post({ type: "gemihub:voice-cancel", channel, id }); pending.reject(new Error("お店の返答を確認できませんでした。画面を確認してください。")); }, 120000);
       signal?.addEventListener("abort", abort, { once: true }); connect();

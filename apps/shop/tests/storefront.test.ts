@@ -240,6 +240,22 @@ test("publication uploads before cutover, reads never rebuild, and failed update
   assert.ok(objects.has(storefrontAssetObject(shop.id, css.split("/").pop()!)), "a stylesheet kept releases use is not removed");
   assert.equal((await get(css)).status, 200);
 
+  // A concurrent configuration change during conversion must survive the older build.
+  const legacyShop = (await store.shop(shop.id))!;
+  delete legacyShop.storefrontRelease;
+  await store.saveShop(legacyShop);
+  hold = new Promise<void>(resolve => { releaseHold = resolve; });
+  const writing = new Promise<void>(resolve => { started = resolve; });
+  const pending = get(top);
+  await Promise.race([writing, pending.then(async response => assert.fail(`conversion ended before upload: ${response.status} ${await response.text()}`))]);
+  const intervening = (await store.shop(shop.id))!;
+  intervening.published!.description = "CONCURRENT_DESCRIPTION";
+  await store.saveShop(intervening);
+  releaseHold(); hold = undefined; started = undefined;
+  assert.equal((await pending).status, 409);
+  assert.equal((await store.shop(shop.id))!.published!.description, "CONCURRENT_DESCRIPTION");
+  assert.match(await (await get(top)).text(), /CONCURRENT_DESCRIPTION/);
+
   // Publishing and withdrawing articles update the generated home, archive and article together.
   const content = { category: "blogs", title: "Winter story", date: "2030-01-02", slug: "winter", excerpt: "Winter excerpt", body: "WINTER_BODY" };
   const articleResponse = await post(api + "/posts", { content, publish: true, requestId: randomUUID() });

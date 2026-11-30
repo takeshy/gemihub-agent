@@ -27,7 +27,7 @@ export async function queueBookingReminders(store: Store, shop: Shop,
   enqueue: (id: string, mail: { to: string; subject: string; body: string; reminder: BookingReminder }) => Promise<void>,
   now = Date.now(),
 ) {
-  if (!shop.published || isArchivedShop(shop) || (!shop.google && !shop.judge) || (shop.judge && !judgeActive())) return;
+  if (!shop.published || isArchivedShop(shop) || (!shop.storage && !shop.google && !shop.judge) || (shop.judge && !judgeActive())) return;
   const config = shop.published;
   const shopLocale = shop.locale || (await store.get<{ locale: "ja" | "en" }>("shopLocale", shop.id))?.locale || "ja";
   const [bookings, listed] = await Promise.all([store.bookings(shop.id), listedBookingIds(store, shop)]);

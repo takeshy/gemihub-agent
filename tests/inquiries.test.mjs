@@ -194,8 +194,49 @@ test("resolver guards keep scheme, port and network identity scoped to the confi
   assert.throws(() => engine.resolveRemote(shops[2].networkUrl.replace("http:", "https:")), /先に/);
   assert.throws(() => engine.resolveMcp({ url: "https://127.0.0.1:3000/mcp" }), /含まれない/);
   assert.throws(() => engine.resolveMcp({ url: "http://127.0.0.1:3001/mcp" }), /含まれない/);
+  assert.equal(inquiries.canContactMcp(new URL("mcp", shops[0].networkUrl).href), false);
   assert.equal(calls.length, 0);
   await engine.resolveRemote(shops[2].networkUrl);
   await engine.resolveMcp({ url: "http://127.0.0.1:3000/s/kanton-ryu/agent/mcp" });
   assert.equal(calls.length, 2);
+});
+
+test("English preferences resolve only the fields the visitor answered", async () => {
+  const { inquiries, confirm } = arrange(async () => true, registryOf(16), "Any cuisine.");
+  assert.deepEqual((await confirm()).missingPreferences, ["area"]);
+  inquiries.getUserMessage = () => "Any location.";
+  assert.equal((await confirm()).approved, true);
+  inquiries.reset();
+  inquiries.getUserMessage = () => "No preference.";
+  assert.equal((await confirm()).approved, true);
+});
+
+test("legacy registrations use the confirmed network's declared same-origin MCP path", async () => {
+  const { inquiries, confirm } = arrange();
+  const endpoint = new URL("/services/kanton/products", shops[2].networkUrl).href;
+  const sibling = new URL("mcp", shops[0].networkUrl).href;
+  const manifest = {};
+  const engine = { consent: new Map(), resolveRemote: async () => ({ manifest,
+    network: { config: { tools: [{ tools: [{ url: endpoint }, { url: sibling }] }] }, classifyTool: () => ({ kind: "mcp" }) } }),
+    resolveMcp: async ({ url }) => ({ url }) };
+  installInquiryPolicy(engine, inquiries);
+  await confirm({ cuisine: "中華", area: "横浜" });
+  await engine.resolveRemote(shops[2].networkUrl);
+  assert.equal((await engine.resolveMcp({ url: endpoint }, null, null, manifest)).url, endpoint);
+  assert.throws(() => engine.resolveMcp({ url: endpoint }, null, null, {}));
+  assert.throws(() => engine.resolveMcp({ url: sibling }, null, null, manifest));
+  inquiries.invalidate();
+  assert.throws(() => engine.resolveMcp({ url: endpoint }, null, null, manifest));
+});
+test("a qualified or negative English preference keeps the previous filters", async () => {
+  const { inquiries, confirm } = arrange();
+  await confirm({ cuisine: "中華", area: "横浜" });
+  for (const reply of ["Not just any cuisine", "Anywhere except downtown", "Any area, except here", "Is there any food near here?"]) {
+    inquiries.getUserMessage = () => reply;
+    await confirm();
+    assert.deepEqual(inquiries.preferences, { cuisine: "中華", area: "横浜" });
+  }
+  inquiries.getUserMessage = () => "Any cuisine and anywhere.";
+  await confirm();
+  assert.deepEqual(inquiries.preferences, { cuisine: "", area: "" });
 });

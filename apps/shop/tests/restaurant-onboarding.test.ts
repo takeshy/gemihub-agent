@@ -89,7 +89,39 @@ for (const [industry, enabled] of [["restaurant", false], ["restaurant", true], 
     const enabledHtml = await (await fetch(origin + publicPath)).text();
     assert.match(enabledHtml, /href="[^"]*\?pane=reserve(?:&amp;lang=[a-z]+)?"/);
     assert.match(enabledHtml, /href="[^"]*\?pane=mine(?:&amp;lang=[a-z]+)?"/);
+    await store.saveShop(Object.assign((await store.shop(shop.id))!, { previousBookings: true }));
+    assert.equal((await api(`${base}/live-settings/basic`, { requestId: randomUUID(), value: basic })).status, 200);
+    assert.doesNotMatch(await (await fetch(origin + publicPath)).text(), /pane=mine|#email-login/);
+    assert.equal((await fetch(`${origin}${publicPath}?pane=mine`, { redirect: "manual" })).status, 302);
+    assert.equal((await api(`${base}/live-settings/basic`, { requestId: randomUUID(), value: { ...basic, reservationsEnabled: true } })).status, 200);
+    const customer = { email: "visitor@example.test", name: "Visitor", role: "customer", shopId: shop.id };
+    await store.put("session", digest("past-customer"), { user: customer, expires: Date.now() + 60000 });
+    const id = digest(randomUUID()), start = Date.now() + 15 * 86400000;
+    await store.saveShop(Object.assign((await store.shop(shop.id))!, { previousBookings: false }));
+    // Finish the first reservation after publication took its initial history snapshot.
+    const history = store.hasPreviousBookings.bind(store);
+    const snapshot = t.mock.method(store, "hasPreviousBookings", async (candidate: typeof shop) => {
+      const previous = await history(candidate);
+      if (candidate.published?.reservationsEnabled === false) {
+        snapshot.mock.restore();
+        await store.saveBooking({ id, shopId: shop.id, customer: customer.email, name: customer.name, menuId: menu.id,
+          staffId: "owner", price: 0, message: "", status: "active", createdAt: new Date().toISOString(),
+          start: new Date(start).toISOString(), end: new Date(start + 3600000).toISOString() });
+      }
+      return previous;
+    });
     assert.equal((await api(`${base}/live-settings/basic`, { requestId: randomUUID(), value: basic })).status, 200);
     assert.equal((await api(`${publicApi}/slots?menu=${menu.id}`)).status, 409);
+    const paused = await (await fetch(origin + publicPath)).text();
+    assert.match(paused, /href="[^"]*\?pane=mine/);
+    assert.doesNotMatch(paused, /href="[^"]*\?pane=reserve/);
+    assert.equal((await fetch(`${origin}${publicPath}?pane=mine`, { redirect: "manual" })).status, 200);
+    assert.match((await api(publicApi)).body.authUrl, /pane=mine.*#email-login/);
+    const headers = { Cookie: "gemihub_session=past-customer", Origin: origin, "Content-Type": "application/json" };
+    const bookings = await (await fetch(origin + publicApi + "/bookings", { headers })).json();
+    assert.equal(bookings[0].id, id);
+    const cancelled = await fetch(`${origin}${publicApi}/bookings/${id}/cancel`, { method: "POST", headers, body: "{}" });
+    assert.equal(cancelled.status, 200, await cancelled.text());
+    assert.equal((await store.bookings(shop.id))[0].status, "cancelled");
   }
 });

@@ -8,6 +8,7 @@ export type StorefrontFiles = {
   read(path: string): Promise<Buffer | undefined>;
   /** Deleting a missing object is not an error. */
   remove(path: string): Promise<void>;
+  removePrefix?(prefix: string): Promise<void>;
 };
 
 export function bucketStorefrontFiles(bucket = process.env.STOREFRONT_BUCKET, immutable = true): StorefrontFiles {
@@ -34,6 +35,14 @@ export function bucketStorefrontFiles(bucket = process.env.STOREFRONT_BUCKET, im
         throw error;
       }
     },
+    async removePrefix(prefix) {
+      let pageToken: string | undefined;
+      do {
+        const { data } = await storage.objects.list({ bucket: requiredBucket(), prefix, pageToken, fields: "items(name),nextPageToken" });
+        for (const item of data.items || []) if (item.name) await this.remove(item.name);
+        pageToken = data.nextPageToken || undefined;
+      } while (pageToken);
+    },
     async remove(path) {
       try { await storage.objects.delete({ bucket: requiredBucket(), object: path }); }
       catch (error) { if ((error as { code?: number }).code !== 404) throw error; }
@@ -45,6 +54,9 @@ export function memoryStorefrontFiles(store: Store): StorefrontFiles {
   return {
     async write(path, body, contentType) { await store.put("storefrontFile", path, { data: Buffer.from(body).toString("base64"), contentType }); },
     async read(path) { const file = await store.get<{ data: string }>("storefrontFile", path); return file ? Buffer.from(file.data, "base64") : undefined; },
+    async removePrefix(prefix) {
+      for (const { id } of await store.entries("storefrontFile")) if (id.startsWith(prefix)) await this.remove(id);
+    },
     async remove(path) { await store.delete("storefrontFile", path); },
   };
 }

@@ -15,7 +15,7 @@ import { bucketStorefrontFiles, memoryStorefrontFiles, type StorefrontFiles } fr
 import type { CustomerFiles } from "./customer-files.ts";
 import { customerFileLimit } from "./customers.ts";
 
-type Metadata = { shopId: string; id: string; name?: string | null; mimeType?: string | null; parents?: string[] | null; appProperties?: Record<string, string> | null; size?: number; trashed?: boolean; hash?: string };
+type Metadata = { shopId: string; id: string; name?: string | null; mimeType?: string | null; parents?: string[] | null; appProperties?: Record<string, string> | null; size?: number; trashed?: boolean; hash?: string; version?: string };
 const missing = () => Object.assign(new Error(tr("ファイルがありません")), { status: 404, code: 404 });
 const objectId = (value: string) => {
   if (!/^[a-zA-Z0-9_-]{1,200}$/.test(value)) throw missing();
@@ -24,7 +24,7 @@ const objectId = (value: string) => {
 /** Metadata lives in Firestore; file bytes are private, shop-scoped Cloud Storage objects. */
 export function shopStorage(store: Store, objects: StorefrontFiles = store.memory ? memoryStorefrontFiles(store) : bucketStorefrontFiles(process.env.SHOP_FILES_BUCKET || process.env.STOREFRONT_BUCKET, false)) {
   const key = (shop: Shop, id: string) => createHash("sha256").update(`${shop.id}:${objectId(id)}`).digest("hex");
-  const path = (shop: Shop, id: string) => `shop-files/${objectId(shop.id)}/${objectId(id)}`;
+  const path = (shop: Shop, id: string, version?: string) => `shop-files/${objectId(shop.id)}/${objectId(id)}${version ? "/" + objectId(version) : ""}`;
   const metadata = async (shop: Shop, id: string) => {
     if (isArchivedShop(shop)) throw missing();
     const file = await store.get<Metadata>("shopFile", key(shop, id));
@@ -32,8 +32,13 @@ export function shopStorage(store: Store, objects: StorefrontFiles = store.memor
     return file;
   };
   const bytes = async (shop: Shop, id: string) => {
-    const file = await metadata(shop, id);
-    const result = await objects.read(path(shop, id));
+    let file = await metadata(shop, id);
+    let result = await objects.read(path(shop, id, file.version));
+    if (!result) {
+      // An update can retire the previous object between reading metadata and bytes.
+      file = await metadata(shop, id);
+      result = await objects.read(path(shop, id, file.version));
+    }
     if (!result) throw missing();
     if (file.hash && createHash("sha256").update(result).digest("hex") !== file.hash) throw Object.assign(new Error(tr("保存ファイルが変更されています")), { status: 409 });
     return result;
@@ -44,7 +49,9 @@ export function shopStorage(store: Store, objects: StorefrontFiles = store.memor
     if (!stored || stored.shopId !== shop.id || stored.trashed) return;
     file = stored;
     for (const { value: child } of await store.entries<Metadata>("shopFile")) if (child.shopId === shop.id && !child.trashed && child.parents?.includes(id)) await remove(shop, child.id);
+    if (file.version) await objects.remove(path(shop, id, file.version));
     await objects.remove(path(shop, id));
+    await objects.removePrefix?.(path(shop, id) + "/");
     await store.put("shopFile", key(shop, id), { ...file, trashed: true });
   };
   const repository = (shop: Shop) => ({ files: {
@@ -71,16 +78,24 @@ export function shopStorage(store: Store, objects: StorefrontFiles = store.memor
       const id = objectId(params.fileId!);
       if (params.requestBody?.trashed) { await remove(shop, id); return { data: { id } }; }
       const file = await metadata(shop, id);
+      const previousPath = path(shop, id, file.version);
       if (params.media?.body !== undefined) {
         const chunks: Buffer[] = [];
         for await (const chunk of typeof params.media.body === "string" ? [Buffer.from(params.media.body)] : params.media.body) chunks.push(Buffer.from(chunk));
         const data = Buffer.concat(chunks);
-        await objects.write(path(shop, id), data, params.media.mimeType || file.mimeType || "application/octet-stream");
-        file.hash = createHash("sha256").update(data).digest("hex"); file.size = data.length;
+        const hash = createHash("sha256").update(data).digest("hex");
+        // The same retry reuses its staged bytes. A later change back to older content gets a fresh path.
+        if (hash !== file.hash) file.version = createHash("sha256").update(`${file.version || id}:${hash}`).digest("hex");
+        await objects.write(path(shop, id, file.version), data, params.media.mimeType || file.mimeType || "application/octet-stream");
+        file.hash = hash;
+        file.size = data.length;
       }
       if (params.addParents) { await metadata(shop, params.addParents); file.parents = [params.addParents]; }
       if (params.requestBody?.name !== undefined) file.name = params.requestBody.name;
       await store.put("shopFile", key(shop, id), file);
+      if (path(shop, id, file.version) !== previousPath) store.afterCommit(() => {
+        void objects.remove(previousPath).catch(error => console.warn("Could not remove retired shop file", error));
+      });
       return { data: file };
     },
     async get(params: drive_v3.Params$Resource$Files$Get, options?: { responseType?: string; maxContentLength?: number }) {
@@ -360,10 +375,15 @@ async function syncPostFiles(
   return { provision, syncConfig, syncShopDocuments, syncPostFiles, createFolder, readText, trashFile, customerFiles,
     read: bytes, remove,
     async removeShop(shop: Shop) {
-      const entries = (await store.entries<Metadata>("shopFile")).filter(({ value }) => value.shopId === shop.id && !value.trashed);
-      await forEachConcurrent(entries, 4, async ({ id, value }) => {
-        await objects.remove(path(shop, value.id));
+      const entries = (await store.entries<Metadata>("shopFile")).filter(({ value }) => value.shopId === shop.id);
+      // Hide committed files before deleting their bytes. Keep tombstones so cleanup can resume.
+      await forEachConcurrent(entries.filter(({ value }) => !value.trashed), 4, async ({ id, value }) => {
         await store.put("shopFile", id, { ...value, trashed: true });
+      });
+      if (objects.removePrefix) await objects.removePrefix(`shop-files/${objectId(shop.id)}/`);
+      else await forEachConcurrent(entries, 4, async ({ value }) => {
+        if (value.version) await objects.remove(path(shop, value.id, value.version));
+        await objects.remove(path(shop, value.id));
       });
     },
     async importFile(shop: Shop, file: { id: string; name: string; mimeType: string; parents?: string[]; appProperties?: Record<string, string> }, content: Buffer) {

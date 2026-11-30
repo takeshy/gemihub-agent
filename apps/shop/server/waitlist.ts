@@ -51,7 +51,7 @@ export function wishError(config: ShopConfig, wish: Pick<SlotWish, "date" | "men
   return undefined;
 }
 
-const watched = (shop: Shop) => !!shop.published && reservationsEnabled(shop.published) && !isArchivedShop(shop) && (!!shop.google || !!shop.judge) && (!shop.judge || judgeActive());
+const watched = (shop: Shop) => !!shop.published && reservationsEnabled(shop.published) && !isArchivedShop(shop) && (!!shop.storage || !!shop.google || !!shop.judge) && (!shop.judge || judgeActive());
 const wishKey = (wish: SlotWish) => JSON.stringify([wish.date, wish.menuId, [...wish.optionIds].sort(), wish.staffId]);
 
 const fittingListings = (wish: SlotWish, range: ReturnType<typeof bounds>, listings: WaitlistListing[]) =>

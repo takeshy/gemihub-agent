@@ -158,7 +158,12 @@ export async function resolveShop(input, { shops = [], editingId, networkIndex, 
     const refs = network.config.tools.flatMap(agent => agent.tools || []);
     let endpoint = refs.find(ref => ref && typeof ref === "object" && typeof ref.url === "string" && (!ref.tools || ref.tools.includes("get_shop_info")))?.url;
     endpoint ||= refs.find(ref => typeof ref === "string" && /(?:\/mcp(?:\/|$)|\/\/mcp\.)/.test(ref));
-    if (discovery && !endpoint) { metadataUnavailable = true; throw new Error("Shop metadata is not declared by this agent"); }
+    if (discovery && !endpoint) {
+      metadataUnavailable = true;
+      const declared = [...new Set(refs.flatMap(ref => typeof ref?.url === "string" ? [ref.url] : []))];
+      if (declared.length === 1) shop.mcpUrl = sameOrigin(declared[0], manifest.url);
+      throw new Error("Shop metadata is not declared by this agent");
+    }
     if (!endpoint) {
       const declaration = (await request(sameOrigin("agent-mcp.json", manifest.url))).value;
       if (declaration.available === false) throw new Error("MCP unavailable");
@@ -166,6 +171,7 @@ export async function resolveShop(input, { shops = [], editingId, networkIndex, 
     }
     if (typeof endpoint !== "string" || !endpoint) throw new Error("MCP URL missing");
     endpoint = sameOrigin(endpoint, manifest.url);
+    shop.mcpUrl = endpoint;
     let rpcId = 0;
     let sessionId;
     const rpc = async (method, params, notification = false) => {

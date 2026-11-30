@@ -73,21 +73,30 @@ export function designDrive() {
       },
     } },
   };
+  const selectedPath = new Map<string, string>();
+  const objectBytes = new Map<string, Buffer>();
   const objects: StorefrontFiles = {
     async write(path, body) {
-      const id = path.split("/").at(-1)!;
+      const id = path.split("/")[2];
       const content = Buffer.from(body).toString("utf8");
       if (failCopy && content.startsWith('{"schemaVersion":2,"design":')) { failCopy = false; throw new Error("Object archive failed"); }
       const media = { body: Readable.from([content]) };
       if (files.has(id)) await fixture.client.files.update({ fileId: id, media });
       else await fixture.client.files.create({ requestBody: { id }, media });
+      selectedPath.set(id, path);
+      objectBytes.set(path, Buffer.from(body));
     },
     async read(path) {
-      const id = path.split("/").at(-1)!;
+      const id = path.split("/")[2];
+      if (path !== selectedPath.get(id)) return objectBytes.get(path);
       try { return Buffer.from(String((await fixture.client.files.get({ fileId: id, alt: "media" })).data)); }
       catch (error) { if ((error as { code?: number }).code === 404) return undefined; throw error; }
     },
-    async remove(path) { await fixture.client.files.update({ fileId: path.split("/").at(-1)!, requestBody: { trashed: true } }); },
+    async remove(path) {
+      const id = path.split("/")[2];
+      if (selectedPath.get(id) === path) await fixture.client.files.update({ fileId: id, requestBody: { trashed: true } });
+      objectBytes.delete(path);
+    },
   };
   return { ...fixture, objects };
 }

@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createApp } from "../server/app.ts";
 import { digest } from "../server/auth.ts";
 import { sample } from "../server/domain.ts";
+import { liveValue } from "../server/live-settings.ts";
 import { syncParentListing } from "../server/parent-registry.ts";
 import { Store, type Shop, type User } from "../server/store.ts";
 
@@ -94,9 +95,9 @@ test("public release joins the town, retries a failed listing and removes only i
 
   const manual = { id: "manual", name: "運営が登録したお店", area: "東京", cuisine: "書店", pageUrl: origin + "/s/manual/" };
   await adminStore.save([...listed.shops, manual], {}, listed.revision);
-  const internal = (method: string, slug: string, key: string = secret) => fetch(env.PARENT_SHOPS_URL, {
+  const internal = (method: string, slug: string, key: string = secret, industry = "other") => fetch(env.PARENT_SHOPS_URL, {
     method, headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ shopId: shop.id, slug, name: "別名", industry: "other", description: "", address: "", reservations: false, network: "shop_guide" }),
+    body: JSON.stringify({ shopId: shop.id, slug, name: "別名", industry, description: "", address: "", reservations: false, network: "shop_guide" }),
   });
   assert.equal((await internal("POST", shop.slug, "wrong-secret")).status, 403);
   assert.equal((await internal("POST", "../elsewhere")).status, 400);
@@ -104,6 +105,29 @@ test("public release joins the town, retries a failed listing and removes only i
   assert.equal((await internal("DELETE", "manual")).status, 200);
   assert.deepEqual((await adminStore.get()).shops, [entry, manual]);
 
+  const edited = await adminStore.get();
+  await adminStore.save(edited.shops.map((row: typeof entry) => row.id === entry.id ? { ...row, name: "町の文具店" } : row), {}, edited.revision);
+  const basic = liveValue(shop.published, "basic");
+  assert.equal((await api(`${base}/live-settings/menus`, { requestId: randomUUID(), value: [sample.menus[0]] })).status, 200);
+  assert.equal((await api(`${base}/live-settings/basic`, { requestId: randomUUID(), value: { ...basic, reservationsEnabled: true } })).status, 200);
+  await until(async () => (await adminStore.get()).shops[0].reservationEnabled);
+  const updated = (await adminStore.get()).shops[0];
+  const legacy = (await store.shop(shop.id))!;
+  delete legacy.parentListingCapabilities;
+  await store.saveShop(legacy);
+  await syncParentListing(store, shop.id);
+  assert.equal((await store.shop(shop.id))?.parentListingCapabilities?.reservations, true);
+  assert.equal(updated.name, "町の文具店");
+  assert.equal(updated.reservationUrl, entry.pageUrl + "?pane=reserve");
+  assert.equal((await api(`${base}/live-settings/basic`, { requestId: randomUUID(), value: basic })).status, 200);
+  await until(async () => !(await adminStore.get()).shops[0].reservationEnabled);
+  assert.equal((await adminStore.get()).shops[0].reservationUrl, undefined);
+  assert.equal((await internal("POST", shop.slug, secret, "hair")).status, 200);
+  const salon = await adminStore.get();
+  assert.equal(salon.shops[0].cuisine, "美容室");
+  await adminStore.save(salon.shops.map((row: typeof entry) => row.id === entry.id ? { ...row, cuisine: "文具・雑貨" } : row), {}, salon.revision);
+  assert.equal((await internal("POST", shop.slug)).status, 200);
+  assert.equal((await adminStore.get()).shops[0].cuisine, "文具・雑貨");
   const reset = await api("/api/shop-reset", { shopId: shop.id });
   assert.equal(reset.status, 200);
   await until(async () => (await store.get<Shop>("shop", shop.id))?.parentListing === "removed");

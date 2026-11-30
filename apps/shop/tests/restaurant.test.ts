@@ -532,6 +532,8 @@ test("shop information and reservation conditions come from the shop's own setti
   assert.deepEqual(info.reservation, { partySize: { min: 4, max: 16 }, seatOnlyAllowed: false, startTimes: ["17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30"], standardMinutes: 120, largePartyMinutes: 120, largePartyFrom: 8,
     advanceDays: 90, sameDay: true, leadMinutes: 0, cancellation: "キャンセルは開始の24時間前まで受け付けます。", payment: "お支払いは当日お店で。オンライン決済はありません。" });
   assert.doesNotMatch(JSON.stringify(info), /owner@example|notificationEmail/, "the owner's address is not public");
+  const losAngeles = { ...config, region: { country: "US", timeZone: "America/Los_Angeles" } as const, hours: { ...config.hours, holidays: ["2030-01-10", "2030-01-11"] } };
+  assert.deepEqual(shopInfo(losAngeles, "https://example.test/reserve", {}, new Date("2030-01-11T02:00:00Z")).hours.closedDates, ["2030-01-10", "2030-01-11"]);
   assert.throws(() => shopInfo(config, "https://example.test/reserve", { anything: 1 }));
   assert.equal(checkAvailability(config, [], "https://example.test/reserve", { date: "2030-01-11", partySize: 4, courseId: "veggie-table" }, now).checkedAt, now.toISOString());
   assert.equal(findMenuItems(config, {}, now).checkedAt, now.toISOString());

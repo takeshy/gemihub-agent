@@ -98,3 +98,18 @@ test("owner email HTTP flow creates an authenticated operator; customer links an
   const workspace = await fetch(origin + "/api/workspace", { headers: { Cookie: login.headers.get("set-cookie")!.split(";")[0] } });
   assert.equal(workspace.status, 200);
 });
+
+test("cleanup expires owner login tokens, rate limits, and invitations independently", async t => {
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const kinds = ["ownerEmailLogin", "ownerEmailLimit", "ownerGoogleInvitation"];
+  for (const kind of kinds) {
+    await store.put(kind, "old", { expires: Date.now() - 1000 });
+    await store.put(kind, "live", { expires: Date.now() + 60000 });
+  }
+  await store.cleanup();
+  for (const kind of kinds) {
+    assert.equal(await store.get(kind, "old"), undefined);
+    assert.ok(await store.get(kind, "live"));
+  }
+});

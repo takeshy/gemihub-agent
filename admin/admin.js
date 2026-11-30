@@ -3,8 +3,8 @@ import { mountSiteEditor } from "/site-editor.js";
 import { mountChatDocuments } from "/chat-documents-ui.js";
 
 const $ = selector => document.querySelector(selector);
-const keys = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "description", "address", "phone", "reservationUrl"];
-const labels = { address: "住所（地図用）", name: "店名", area: "エリア", cuisine: "ジャンル", pageUrl: "店舗ページURL", networkUrl: "ネットワークURL", description: "紹介文", reservationUrl: "予約ページURL" };
+const keys = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "mcpUrl", "description", "address", "phone", "reservationUrl"];
+const labels = { address: "住所（地図用）", name: "店名", area: "エリア", cuisine: "ジャンル", pageUrl: "店舗ページURL", networkUrl: "ネットワークURL", mcpUrl: "MCP接続先URL", description: "紹介文", reservationUrl: "予約ページURL" };
 const statuses = { connected: "接続OK", "needs-review": "要確認", error: "エラー" };
 let state = { shops: [], cache: {} };
 let editingId;
@@ -120,6 +120,7 @@ function fields() {
   const shop = Object.fromEntries(keys.map(key => [key, $("#shop-form").elements.namedItem(key).value.trim()]));
   shop.reservationEnabled = $("#shop-form").elements.namedItem("reservationEnabled").checked;
   shop.phoneReservationEnabled = $("#shop-form").elements.namedItem("phoneReservationEnabled").checked;
+  if (!shop.mcpUrl) delete shop.mcpUrl;
   if (!shop.reservationEnabled) delete shop.reservationUrl;
   return shop;
 }

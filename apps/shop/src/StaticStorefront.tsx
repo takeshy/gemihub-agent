@@ -24,9 +24,9 @@ export function staticViewPath(view: StaticStorefrontView) {
 }
 const link = (path: string) => `${path}${path.includes("?") ? "&" : "?"}lang=${getLocale()}`;
 
-function Navigation({ config: c, base }: { config: ShopConfig; base: string }) {
+function Navigation({ config: c, base, previousBookings }: { config: ShopConfig; base: string; previousBookings?: boolean }) {
   return <nav className="public-nav">
-    {navigationItems(c).map(item => {
+    {navigationItems(c, previousBookings).map(item => {
       const home = base || "/";
       const href = item.href === "/" ? home : item.href.startsWith("/?") ? `${home}${item.href.slice(1)}` : `${base}${item.href}`;
       return <a key={item.href} href={link(href)}>{item.label}</a>;
@@ -37,7 +37,7 @@ function PostList({ posts, base }: { posts: PublicPost[]; base: string }) {
   return <ul>{posts.map(post => <li key={post.id}><time dateTime={post.date}>{post.date}</time> <a href={link(postPath(base, post))}>{post.title}</a></li>)}</ul>;
 }
 /** The same public markup is generated at publication and shown in Storybook; no effects or API calls. */
-export function StaticStorefront({ config: c, view, base, provisional = false, imageSources = {} }: { config: ShopConfig; view: StaticStorefrontView; base: string; provisional?: boolean; imageSources?: Record<string, string> }) {
+export function StaticStorefront({ config: c, view, base, previousBookings = false, provisional = false, imageSources = {} }: { config: ShopConfig; view: StaticStorefrontView; base: string; previousBookings?: boolean; provisional?: boolean; imageSources?: Record<string, string> }) {
   const path = staticViewPath(view);
   const resolved = imageSources;
   let content: React.ReactNode;
@@ -50,8 +50,8 @@ export function StaticStorefront({ config: c, view, base, provisional = false, i
     <LanguageLinks href={`${base}${path ? `/${path}` : ""}`} />
     <main><div className={`public-shop accent-${c.appearance?.accent || "sage"} layout-${c.appearance?.layout || "standard"}${hasThemeFrame(c.appearance?.theme) ? " custom-theme" : ""}`}>
       {provisional && <div className="preview-banner">{tr("仮公開中 · このページを用意したGoogleアカウントでログインした本人だけが表示できます。")}</div>}
-      <SiteHeader config={c} resolvedImages={resolved}><Navigation config={c} base={base} /></SiteHeader>
-      <ThemeBody config={c} resolvedImages={resolved}>{c.industry !== "restaurant" && reservationsEnabled(c) && <section className="public-auth"><a className="button primary" href={`${link(`${base || "/"}?pane=${customerStartPane(c)}`)}#email-login`}>{tr("会員登録・ログイン")}</a></section>}{content}</ThemeBody>
+      <SiteHeader config={c} resolvedImages={resolved}><Navigation config={c} base={base} previousBookings={previousBookings} /></SiteHeader>
+      <ThemeBody config={c} resolvedImages={resolved}>{c.industry !== "restaurant" && (reservationsEnabled(c) || previousBookings) && <section className="public-auth"><a className="button primary" href={`${link(`${base || "/"}?pane=${customerStartPane(c, previousBookings)}`)}#email-login`}>{reservationsEnabled(c) ? tr("会員登録・ログイン") : tr("ログイン")}</a></section>}{content}</ThemeBody>
       <SiteFooter config={c} resolvedImages={resolved} />
     </div></main>
   </>;

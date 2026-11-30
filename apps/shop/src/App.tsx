@@ -1492,6 +1492,7 @@ export function PublicShop({
   const [data, setData] = useState<{
     config: ShopConfig;
     shopId: string;
+    previousBookings?: boolean;
     authUrl?: string;
     googleAuthUrl?: string;
     publication?: "provisional" | "public";
@@ -1546,9 +1547,10 @@ export function PublicShop({
   const isCustomer = !!shopper;
   const confirmed = completedBooking && isCustomer && completedBooking.customer === shopper?.email && completedBooking.shopId === data?.shopId ? completedBooking : undefined;
   const acceptsBookings = storefrontScreenAvailable(data?.config, "reserve");
+  const canManageBookings = storefrontScreenAvailable(data?.config, "mine", data?.previousBookings);
   const paymentParams = new URLSearchParams(search);
   const paymentReturn = (paymentParams.has("checkout") || paymentParams.has("transfer")) && ["return", "cancel"].includes(paymentParams.get("paypal") || "");
-  const pane = storefrontScreenAvailable(data?.config, requestedPane) || (paymentReturn && (requestedPane === "mine" || confirmed))
+  const pane = storefrontScreenAvailable(data?.config, requestedPane, data?.previousBookings) || (paymentReturn && requestedPane === "mine") || (confirmed && requestedPane === "reserve")
     ? requestedPane : "about";
   const lastActivity = useRef("");
   const lastPageView = useRef("");
@@ -1605,7 +1607,7 @@ export function PublicShop({
     }
   }, [pane, confirmed, data?.shopId]);
   const loadMine = async () => {
-    if (isCustomer && (acceptsBookings || paymentReturn)) {
+    if (isCustomer && (canManageBookings || paymentReturn)) {
       const [bookings, pending, transfers, waitlist, wallet] = await Promise.all([api<Booking[]>(`${base}/bookings`), api<PendingCheckout[]>(`${base}/checkouts`), api<MyTransfers>(`${base}/transfers/mine`), api<SlotWish[]>(`${base}/waitlist`), api<CouponWalletItem[]>(`${base}/coupons`)]);
       setMine(bookings); setCheckouts(pending); setMyTransfers(transfers); setWishes(waitlist);
       setCoupons(wallet);
@@ -1728,7 +1730,7 @@ export function PublicShop({
   }, [requestedDate, automaticDate, menu, optionIds, staff, data, category, pageSlug, pane, confirmed, isCustomer, shopper?.email, timesRetry]);
   useEffect(() => {
     run(loadMine);
-  }, [isCustomer, acceptsBookings, paymentReturn]);
+  }, [isCustomer, canManageBookings, paymentReturn, data?.shopId]);
   if (!data)
     return <div className="loading">{tr("お店のページを準備しています…")}</div>;
   const c = data.config;
@@ -2015,7 +2017,7 @@ export function PublicShop({
             </>
   );
   const guestInquiry = allowsGuestInquiries(c) && !isCustomer;
-  const showCustomerLogin = c.industry !== "restaurant" && acceptsBookings;
+  const showCustomerLogin = c.industry !== "restaurant" && canManageBookings;
   const contactForm = () => (
             <form
               className="panel contact-form"
@@ -2075,7 +2077,7 @@ export function PublicShop({
       {data.publication === "provisional" && <div className="preview-banner">{tr("仮公開中 · このページを用意した店主だけがログインして表示できます。")}</div>}
       {!hideHeader && <SiteHeader config={c} imageBase={`${base}/images`}>
       <nav className="public-nav">
-        {primaryNavigationItems(c).map(({ pane: id, label }) => (
+        {primaryNavigationItems(c, data.previousBookings).map(({ pane: id, label }) => (
           <button
             className={!category && !pageSlug && pane === id ? "active" : ""}
             onClick={() =>
@@ -2100,16 +2102,16 @@ export function PublicShop({
       </nav>
       </SiteHeader>}
       <ThemeBody config={c} imageBase={`${base}/images`}>
-      {!hideHeader&&!isCustomer&&showCustomerLogin&&<section id="customer-signin" tabIndex={-1} className="public-auth" aria-label={tr("会員登録・ログイン")}>
+      {!hideHeader&&!isCustomer&&showCustomerLogin&&<section id="customer-signin" tabIndex={-1} className="public-auth" aria-label={acceptsBookings ? tr("会員登録・ログイン") : tr("ログイン")}>
         <div className="public-auth-intro">
-          <strong>{!category && !pageSlug && pane === "contact" ? tr("お問い合わせを送るにはログインしてください")
+          <strong>{!acceptsBookings ? tr("ログイン") : !category && !pageSlug && pane === "contact" ? tr("お問い合わせを送るにはログインしてください")
             : !category && !pageSlug && pane === "reserve" ? tr("ご予約をご利用の方へ") : tr("会員登録・ログイン")}</strong>
           <p>{data.googleAuthUrl ? tr("メールアドレスまたはGoogleアカウントでご利用いただけます。") : tr("メールアドレスでご利用いただけます。")}</p>
         </div>
-        <div className="public-auth-actions"><div><span>{tr("初めての方")}</span><button className="primary" onClick={() => setEmailLoginOpen(true)}>{tr("会員登録")}</button></div><div><span>{tr("登録済みの方")}</span><button onClick={() => setEmailLoginOpen(true)}>{tr("ログイン")}</button></div></div>
+        <div className="public-auth-actions">{acceptsBookings && <div><span>{tr("初めての方")}</span><button className="primary" onClick={() => setEmailLoginOpen(true)}>{tr("会員登録")}</button></div>}<div><span>{tr("登録済みの方")}</span><button onClick={() => setEmailLoginOpen(true)}>{tr("ログイン")}</button></div></div>
       </section>}
-      {showCustomerLogin && <CustomerEmailLogin base={base} shopName={c.name} googleAuthUrl={data.googleAuthUrl} open={emailLoginOpen} onClose={() => setEmailLoginOpen(false)}/>}
-      {showCustomerLogin && isCustomer && data.registrationRequired ? <CustomerRegistration base={base} email={shopper!.email} name={shopper!.name} profile={data.customerProfile} onSaved={profile => { setData(current => current && { ...current, customerProfile: profile, registrationRequired: false }); setName(profile.name); if (pane !== "contact") setPane(acceptsBookings ? "reserve" : "contact"); }} /> : pageSlug ? (
+      {showCustomerLogin && <CustomerEmailLogin loginOnly={!acceptsBookings} base={base} shopName={c.name} googleAuthUrl={data.googleAuthUrl} open={emailLoginOpen} onClose={() => setEmailLoginOpen(false)}/>}
+      {showCustomerLogin && isCustomer && data.registrationRequired ? <CustomerRegistration base={base} email={shopper!.email} name={shopper!.name} profile={data.customerProfile} onSaved={profile => { setData(current => current && { ...current, customerProfile: profile, registrationRequired: false }); setName(profile.name); if (pane !== "contact") setPane(acceptsBookings ? "reserve" : canManageBookings ? "mine" : "contact"); }} /> : pageSlug ? (
         c.pages.find(page => page.slug === pageSlug) ? <CustomPage page={c.pages.find(page => page.slug === pageSlug)!} imageBase={`${base}/images`} /> : <p className="alert">{tr("ページがありません。")}</p>
       ) : category && articleKinds(c).includes(category) ? (
         <PublicBlog

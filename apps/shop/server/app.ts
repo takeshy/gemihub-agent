@@ -618,35 +618,61 @@ export function createApp(
     if (blocksPublication(themeProposalView(proposal).status)) fail(409, tr("お店専用のデザインを決めてから本番公開してください。"));
   }
   async function savePublicShop(shop: Shop, appliedTheme?: ThemeProposal) {
-    let dropped: StorefrontRelease[] = [];
-    if (shop.published) {
+    const initial = await store.shop(shop.id);
+    let previousBookings = await store.hasPreviousBookings(shop);
+    const dropped: StorefrontRelease[] = [];
+    async function prepareRelease() {
+      if (!shop.published) return;
       try {
         const posts = await postsFor(shop);
-        const build = buildStorefront(shop, publicPosts(posts), origin(), await storefrontShell(), await storefrontImages(shop, posts));
-        const release = await writeStorefront(pageFiles, shop.id, build, shop.storefrontRelease);
-        const history = [shop.storefrontRelease, ...shop.storefrontPrevious || []].filter((item): item is StorefrontRelease => !!item && item.id !== release.id);
-        shop.storefrontPrevious = history.slice(0, storefrontRetainedReleases);
-        dropped = history.slice(storefrontRetainedReleases);
-        shop.storefrontRelease = release;
-        storefrontRetry.delete(shop.id);
+        const build = buildStorefront(shop, publicPosts(posts), origin(), await storefrontShell(), await storefrontImages(shop, posts), previousBookings);
+        return await writeStorefront(pageFiles, shop.id, build, shop.storefrontRelease);
       } catch (error) {
         reportError(error);
         fail(503, tr("公開ページの保存に失敗しました。以前の公開ページは保持しています。同じ操作を再試行してください。"));
       }
     }
+    let release = await prepareRelease();
+    async function currentShop() {
+      const current = await store.shop(shop.id);
+      if (!current) fail(404, tr("お店がありません"));
+      if (JSON.stringify(current.published) !== JSON.stringify(initial?.published) || current.publication !== initial?.publication)
+        fail(409, tr("お店の状態が変わりました。画面を読み直してください。"));
+      return current;
+    }
+    const current = await currentShop();
     // Only a changed configuration needs to commit between booking operations.
     // Refreshing files for the same configuration remains independent.
-    const current = await store.shop(shop.id);
     const firstPublicRelease = shop.publication === "public" && !!shop.published &&
       (!current?.published || current.publication === "provisional");
     if (firstPublicRelease && !shop.judge && parentListingEnabled()) shop.parentListing = "pending";
-    const save = () => appliedTheme ? store.transaction(async () => {
-      await store.saveShop(shop);
-      await store.put("themeProposal", shop.id, { ...appliedTheme, status: "applied", updatedAt: Date.now() });
-    }) : store.saveShop(shop);
-    if (JSON.stringify(current?.published) === JSON.stringify(shop.published)) await save();
-    else await store.locked(bookingLockKey(shop.id), save);
-    if (firstPublicRelease && shop.parentListing === "pending") scheduleParentListing(shop.id);
+    const save = async () => {
+      if (release) {
+        const releaseId = release.id;
+        const history = [shop.storefrontRelease, ...shop.storefrontPrevious || []].filter((item): item is StorefrontRelease => !!item && item.id !== releaseId);
+        shop.storefrontPrevious = history.slice(0, storefrontRetainedReleases);
+        dropped.push(...history.slice(storefrontRetainedReleases));
+        shop.storefrontRelease = release;
+      }
+      if (appliedTheme) await store.transaction(async () => {
+        await store.saveShop(shop);
+        await store.put("themeProposal", shop.id, { ...appliedTheme, status: "applied", updatedAt: Date.now() });
+      });
+      else await store.saveShop(shop);
+      storefrontRetry.delete(shop.id);
+    };
+    if (JSON.stringify(current.published) === JSON.stringify(shop.published)) await save();
+    else await store.locked(bookingLockKey(shop.id), async () => {
+      await currentShop();
+      // A customer's first booking can commit while the reservation shutdown page is being built.
+      if (!previousBookings && await store.hasPreviousBookings(shop)) {
+        previousBookings = true;
+        if (release) dropped.push(release);
+        release = await prepareRelease();
+      }
+      await save();
+    });
+    if (parentListingPending(shop)) scheduleParentListing(shop.id);
     // Only releases older than the retained ones are removed; a failed cleanup is retried on the next release.
     if (dropped.length) {
       const kept = [shop.storefrontRelease!, ...shop.storefrontPrevious || []];
@@ -667,6 +693,7 @@ export function createApp(
     if (retry && retry.at > Date.now()) return;
     try { await savePublicShop(shop); }
     catch (error) {
+      if ((error as { status?: number })?.status === 409) throw error;
       const delay = Math.min((retry?.delay || 30000) * 2, 3600000);
       storefrontRetry.set(shop.id, { at: Date.now() + delay, delay });
       throw error;
@@ -1622,7 +1649,7 @@ export function createApp(
         await login(store, res, ticket.user);
         await customerLoginLog(ticket.user);
         const shop = ticket.user.shopId ? await store.shop(ticket.user.shopId) : undefined;
-        return redirect(res, `${publicHost ? "/" : `/s/${ticket.slug}`}?pane=${customerStartPane(shop?.published)}`);
+        return redirect(res, `${publicHost ? "/" : `/s/${ticket.slug}`}?pane=${customerStartPane(shop?.published, shop && await store.hasPreviousBookings(shop))}`);
       }
       const staffLogin = path.match(/^\/api\/staff-login\/([^/]+)$/);
       if (staffLogin && method === "GET" && !publicHost) {
@@ -1844,7 +1871,7 @@ export function createApp(
           return redirect(res, "/settings/migration");
         }
         const customerShop = pending.shopId ? await store.shop(pending.shopId) : undefined;
-        return redirect(res, customerShop ? `/s/${customerShop.slug}?pane=${customerStartPane(customerShop.published)}` : "/");
+        return redirect(res, customerShop ? `/s/${customerShop.slug}?pane=${customerStartPane(customerShop.published, await store.hasPreviousBookings(customerShop))}` : "/");
       }
       const secureCookie = origin().startsWith("https:") ? "; Secure" : "";
       const restoreJudgeOwner = async () => {
@@ -1939,26 +1966,30 @@ export function createApp(
               const day = new Date().toISOString().slice(0, 10);
               const usage = await store.get<JudgeUsage>("judgeUsage", user.email) || { email: user.email, count: 0 };
               const resets = usage.resets?.day === day ? usage.resets.count : 0;
-              if (resets >= 20) fail(429, tr("本日の初期化回数の上限に達しました"));
-              const previous = saved.shopId ? await store.shop(saved.shopId) : undefined;
-              await store.put("judgeUsage", user.email, { ...usage, resets: { day, count: resets + 1 } });
-              if (previous && !previous.judge?.archivedAt) {
+              const previous = saved.shopId ? await store.get<Shop>("shop", saved.shopId) : undefined;
+              if (previous) {
                 await store.locked(previous.id, () => store.locked(bookingLockKey(previous.id), () => store.locked(mailLockKey(previous.id), async () => {
-                  const fresh = (await store.shop(previous.id))!;
-                  const token = await store.ownerToken(fresh);
+                  const fresh = (await store.get<Shop>("shop", previous.id))!;
+                  if (!fresh.judge?.archivedAt) {
+                    if (resets >= 20) fail(429, tr("本日の初期化回数の上限に達しました"));
+                    await store.transaction(async () => {
+                      await store.put("judgeUsage", user.email, { ...usage, resets: { day, count: resets + 1 } });
+                      await store.saveShop({ ...fresh, owner: `${user.email}#archived-${fresh.id}`, judge: { ...fresh.judge!, archivedAt: new Date().toISOString() } });
+                    });
+                  }
                   await fileStorage.removeShop(fresh);
                   for (const mail of await store.entries<JudgeMail>("judgeMail")) if (mail.value.shopId === fresh.id) await store.delete("judgeMail", mail.id);
                   for (const entry of await store.entries<{ user: User }>("session"))
                     if (entry.value.user?.shopId === fresh.id && isJudgeCustomerEmail(entry.value.user.email)) await store.delete("session", entry.id);
                   await store.delete("judgePhone", fresh.id);
-                  // Keep the old records for audit, but detach them from the judge so a new shop is created.
-                  await store.saveShop({ ...fresh, owner: `${user.email}#archived-${fresh.id}`, judge: { ...fresh.judge!, archivedAt: new Date().toISOString() } });
                 })));
               }
               const shop = await store.createShop(user.email, regionForRequest(req, localeForRequest(req)));
               if (!shop.judge) { shop.judge = { createdAt: new Date().toISOString() }; await store.saveShop(shop); }
-              await store.put("user", user.email, { ...saved, shopId: shop.id });
-              await store.put("judgeReset", input.requestId, { shopId: shop.id, email: user.email });
+              await store.transaction(async () => {
+                await store.put("user", user.email, { ...saved, shopId: shop.id });
+                await store.put("judgeReset", input.requestId, { shopId: shop.id, email: user.email });
+              });
             }
             const updated = await store.get<User>("user", user.email);
             const old = cookie(req, "gemihub_session");
@@ -3866,7 +3897,7 @@ export function createApp(
         // customer. The session is left alone, so a demo owner trying their own storefront stays the owner.
         const shopper = async (shop: Shop): Promise<User | undefined> => {
           if (user?.role === "customer" && user.shopId === shop.id) return user;
-          if (!shop.published || !reservationsEnabled(shop.published) || shop.published.industry === "restaurant" || !demoShoppersEnabled()) return undefined;
+          if (!shop.published || shop.published.industry === "restaurant" || !demoShoppersEnabled() || (!reservationsEnabled(shop.published) && !await store.hasPreviousBookings(shop))) return undefined;
           const demo: User = { email: demoCustomerEmail, name: tr("デモのお客様"), role: "customer", shopId: shop.id };
           await ensureDemoCustomer(demo, shop.id);
           return demo;
@@ -3887,7 +3918,7 @@ export function createApp(
           await rememberJudgeOwner(shop.id);
           await login(store, res, customer);
           await customerLoginLog(customer);
-          return json(res, { ok: true, redirectTo: `${storefrontPath}?pane=${customerStartPane(shop.published)}&lang=${getLocale()}` });
+          return json(res, { ok: true, redirectTo: `${storefrontPath}?pane=${customerStartPane(shop.published, await store.hasPreviousBookings(shop))}&lang=${getLocale()}` });
         }
         const imageRead = action.match(/^(menu-images|images)\/([a-f0-9]{64})$/);
         if (imageRead && method === "GET") {
@@ -4066,6 +4097,7 @@ export function createApp(
           if (!action && method === "GET") {
             const isCustomer = !!visitor;
             const profile = isCustomer ? await ownProfile() : undefined;
+            const previousBookings = config.industry === "other" && !reservationsEnabled(config) && await store.hasPreviousBookings(shop);
             return ({
               config:
                 user?.email === shop.owner && user.authMethod !== "email" && !publicHost
@@ -4075,12 +4107,13 @@ export function createApp(
               canEdit: user?.email === shop.owner && user.authMethod !== "email" && !publicHost,
               isOperator: await operator(user, shop),
               customerProfile: profile,
+              previousBookings,
               registrationRequired: config.industry !== "restaurant" && reservationsEnabled(config) && isCustomer && !profile,
               ...(visitor && visitor !== user ? { demoCustomer: { email: visitor.email, name: visitor.name } } : {}),
               preview: false,
               publication: shop.publication || "public",
               recentPosts: livePosts.slice(0, 5).map(summarizePost),
-              ...(config.industry !== "restaurant" && reservationsEnabled(config) ? { authUrl: `${languageUrl(`${publicHost ? `https://${host}` : origin()}${publicHost ? "/" : `/s/${shop.slug}`}?pane=${customerStartPane(config)}`)}#email-login`,
+              ...(config.industry !== "restaurant" && (reservationsEnabled(config) || previousBookings) ? { authUrl: `${languageUrl(`${publicHost ? `https://${host}` : origin()}${publicHost ? "/" : `/s/${shop.slug}`}?pane=${customerStartPane(config, previousBookings)}`)}#email-login`,
               googleAuthUrl: process.env.GOOGLE_CLIENT_ID ? languageUrl(`${origin()}/auth/google?shop=${encodeURIComponent(shop.slug)}${hosted ? `&host=${encodeURIComponent(host)}` : ""}`) : undefined } : {}),
             });
           }
@@ -4594,7 +4627,7 @@ export function createApp(
           }
           const pane = url.searchParams.get("pane") || "";
           const paymentReturn = (url.searchParams.has("checkout") || url.searchParams.has("transfer")) && ["return", "cancel"].includes(url.searchParams.get("paypal") || "");
-          if (!category && !storefrontScreenAvailable(shop.published, pane) && !paymentReturn) {
+          if (!category && !storefrontScreenAvailable(shop.published, pane) && !paymentReturn && !(pane === "mine" && await store.hasPreviousBookings(shop))) {
             return redirect(res, languageUrl(publicHost ? "/" : `/s/${encodeURIComponent(shop.slug)}/`));
           }
           if (!category && shop.published.industry === "restaurant" && url.searchParams.get("pane") === "reserve" && !url.searchParams.has("checkout")) {
@@ -4753,9 +4786,9 @@ export function createApp(
         job("sync_files", () => syncFiles(shop.id));
         job("deliver_mail", () => flushMail(shop, true));
         job("integration_sweep", async () => {
-          const hasToken = !!shop.storage && await mailReady(shop);
+          const ready = { drive: !!shop.storage, mail: await mailReady(shop) };
           // Mail jobs are sent and deleted under the mail lock, storage jobs under the shop lock (syncFiles).
-          await integration.sweepShop(shop, { hasToken, lock: (type, fn) => store.locked(type === "mail" ? mailLockKey(shop.id) : shop.id, fn) });
+          await integration.sweepShop(shop, { ready, lock: (type, fn) => store.locked(type === "mail" ? mailLockKey(shop.id) : shop.id, fn) });
         });
         job("paypal_check", () => paypal.check(shop, { notify: true }));
         job("issue_coupons", () => hasActiveCoupons(store, shop).then(active => active ? store.locked(bookingLockKey(shop.id), async () => {

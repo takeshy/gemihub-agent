@@ -158,12 +158,12 @@ test("nail salon searches match registered nail services with area and keyword r
   assert.deepEqual(page.listShops({ cuisine: "ネイルサロン", purpose: "reservation" }), []);
 });
 
-test("agents without get_shop_info still use the normal page for shop metadata", async () => {
+for (const endpoint of [`${origin}/agent/mcp`, "https://external.example/tools"]) test(`agents without get_shop_info use page metadata when declaring ${endpoint}`, async () => {
   let calls = 0;
   const result = await resolveShop(store.pageUrl, { discovery: true, fetch: async (url, options) => {
     if (options.method === "POST") { calls++; assert.fail("metadata must not call undeclared tools"); }
     if (url.endsWith("agent-manifest.json")) return Response.json({ networks: [{ name: "shop_guide", front_man: "front", hocon: "./shop_guide.network.json" }] });
-    if (url.endsWith(".network.json")) return Response.json({ tools: [{ name: "front", instructions: "Read products", tools: [{ url: `${origin}/agent/mcp`, tools: ["list_products"] }] }] });
+    if (url.endsWith(".network.json")) return Response.json({ tools: [{ name: "front", instructions: "Read products", tools: [{ url: endpoint, tools: ["list_products"] }] }] });
     return new Response(html);
   } });
   assert.equal(result.shop.name, store.name);
@@ -171,6 +171,7 @@ test("agents without get_shop_info still use the normal page for shop metadata",
   assert.equal(result.cache.status, "connected");
   assert.equal(result.warning, undefined);
   assert.equal(calls, 0);
+  assert.equal(result.shop.mcpUrl, new URL(endpoint).origin === origin ? endpoint : undefined);
 });
 test("reservation conditions never leak into a non-reservable shop page", () => {
   const page = new FinderPage([store, agentShop], { now: () => new Date("2026-11-15T00:00:00Z") });
@@ -222,8 +223,16 @@ test("ordinary agentless pages cannot open a parent AI relay", t => {
   framed.shop = store;
   framed.onMessage({ source: frameWindow, origin, data: { type: "gemihub:relay-hello", version: 1, shop: store.id } });
   assert.equal(opened, 0);
-  framed.shop = agentShop;
+  framed.shop = { ...agentShop, id: "directory-alias" };
   framed.onMessage({ source: frameWindow, origin, data: { type: "gemihub:relay-hello", version: 1, shop: agentShop.id } });
   assert.equal(opened, 1);
   assert.equal(sent[0].type, "gemihub:relay-open");
+  framed.onMessage({ source: frameWindow, origin, data: { type: "gemihub:voice-capabilities", shop: agentShop.id } });
+  assert.equal(sent.at(-1).shop, agentShop.id);
+  framed.shop = { ...agentShop, pageUrl: "https://custom.example/", id: "custom-example" };
+  framed.frameSlug = null;
+  framed.onMessage({ source: frameWindow, origin: "https://custom.example", data: { type: "gemihub:relay-hello", version: 1, shop: "private-slug" } });
+  assert.equal(opened, 2);
+  framed.onMessage({ source: frameWindow, origin: "https://custom.example", data: { type: "gemihub:relay-hello", version: 1, shop: "different-slug" } });
+  assert.equal(opened, 2);
 });

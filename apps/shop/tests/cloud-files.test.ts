@@ -84,6 +84,42 @@ test("Cloud-backed shop files need no owner token and enforce shop ownership, re
   await assert.rejects(files.read(shop, "../other"));
 });
 
+test("a failed metadata commit leaves published file bytes readable and can be retried", async t => {
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const files = shopStorage(store), shop = await store.createShop("editor@example.com");
+  shop.storage = await files.provision(shop, sample, "");
+  const before = await files.readText(shop, shop.storage.specId);
+  const put = store.put.bind(store);
+  const failure = t.mock.method(store, "put", async (kind: string, id: string, value: unknown) => {
+    if (kind === "shopFile") throw new Error("metadata unavailable");
+    await put(kind, id, value);
+  });
+  await assert.rejects(files.syncShopDocuments(shop, sample, ""), /metadata unavailable/);
+  assert.equal(await files.readText(shop, shop.storage.specId), before);
+  failure.mock.restore();
+  await files.syncShopDocuments(shop, sample, "");
+  assert.notEqual(await files.readText(shop, shop.storage.specId), before);
+});
+
+test("shop removal hides metadata before deleting bytes and retries an interrupted prefix cleanup", async t => {
+  const store = new Store(":memory:"), shop = await store.createShop("removal@example.com");
+  t.after(() => store.close());
+  const objects = memoryStorefrontFiles(store);
+  let attempts = 0;
+  const files = shopStorage(store, { ...objects, async removePrefix(prefix) {
+    assert.deepEqual(await files.entries(shop), []);
+    if (++attempts === 1) throw new Error("cleanup interrupted");
+    await objects.removePrefix!(prefix);
+  } });
+  const id = await files.write(shop, "test.txt", "contents", "text/plain");
+  const path = `shop-files/${shop.id}/${id}`;
+  await assert.rejects(files.removeShop(shop), /cleanup interrupted/);
+  assert.equal((await objects.read(path))?.toString(), "contents");
+  await files.removeShop(shop);
+  assert.equal(await objects.read(path), undefined);
+});
+
 test("design archives read only their own shop's objects and keep the complete restorable snapshot", async t => {
   const store = new Store(":memory:"); t.after(() => store.close());
   const files = shopStorage(store), shop = await store.createShop("version@example.com"), other = await store.createShop("other@example.com");

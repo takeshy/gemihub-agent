@@ -3,7 +3,7 @@ import { Firestore, FieldValue } from "@google-cloud/firestore";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID, createHash } from "node:crypto";
 import { logRetentionDays, type ShopLog, type ShopLogFilters } from "./shop-logs.ts";
-import type { Checkout } from "./payments.ts";
+import { checkoutNeedsReconciliation, type Checkout } from "./payments.ts";
 import type { ShopConfig, Booking } from "./domain.ts";
 import { judgeActive, type DemoGoogle } from "./judge.ts";
 import { acquireLock, assertLocalLocks, assertLocks, lockLost, lockRenewMs, releaseLock, renewLock, type LockLease } from "./store-locks.ts";
@@ -14,6 +14,7 @@ export type Shop = {
   published: ShopConfig | null;
   publication?: "provisional" | "public";
   parentListing?: "pending" | "listed" | "removed";
+  parentListingCapabilities?: ReturnType<typeof import("./parent-registry.ts").listingCapabilities>;
   /** Completed immutable HTML release in the private storefront bucket. */
   storefrontRelease?: import("./storefront-build.tsx").StorefrontRelease;
   /** Releases kept after the current one (newest first); older ones are deleted. */
@@ -266,6 +267,23 @@ export class Store {
     }
     return [...merged.values()];
   }
+  /** All supported writers persist the shop scope, including older instances during a rollout. */
+  async checkoutsToReconcile(shopId: string): Promise<Checkout[]> {
+    return (await this.recordsForShopId<Checkout>("checkout", shopId)).filter(checkoutNeedsReconciliation);
+  }
+  async hasPreviousBookings(shop: Shop): Promise<boolean> {
+    if (isArchivedShop(shop) || shop.published?.industry !== "other" || shop.published.reservationsEnabled !== false) return false;
+    // Older information-only storefronts may still have bookings or unfinished payments.
+    for (const kind of ["booking", "checkout", "transfer", "slotWish"]) {
+      if (this.memory ? (await this.records(kind, shop)).length > 0 :
+        !(await this.firestore!.collection("gemihub_state").where("scope", "==", `${kind}:${shop.id}`).limit(1).get()).empty) return true;
+    }
+    return false;
+  }
+  async recordsForShopId<T>(kind: string, shopId: string): Promise<T[]> {
+    const shop = await this.shop(shopId);
+    return shop ? this.records<T>(kind, shop) : [];
+  }
   async records<T>(kind: string, shop: Shop): Promise<T[]> {
     this.activeLocks();
     if (isArchivedShop(shop)) return [];
@@ -319,7 +337,7 @@ export class Store {
     else if (commit.status === "pending") commit.actions.push(detached);
   }
   async cleanup() {
-    for (const kind of ["session", "oauth", "ticket", "emailLogin", "emailLoginLimit", "visual", "visualGenerationProgress", "imageGenerationData", "settingsAiProposal", "inquiryQuota"]) {
+    for (const kind of ["session", "oauth", "ticket", "emailLogin", "emailLoginLimit", "ownerEmailLogin", "ownerEmailLimit", "ownerGoogleInvitation", "visual", "visualGenerationProgress", "imageGenerationData", "settingsAiProposal", "inquiryQuota"]) {
       const entries = this.memory
         ? [...this.values.values()].filter((e) => e.kind === kind)
         : (

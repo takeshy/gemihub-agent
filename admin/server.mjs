@@ -61,7 +61,8 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
       throw new Error("公開店舗の情報が不正です");
     }
     // The operator might already have entered this storefront and edited its wording or links.
-    if (existing || current.shops.some(shop => current.cache[shop.id]?.publishedShopId === input.shopId)) return { ok: true, added: false };
+    if (existing && current.cache[existing.id]?.publishedShopId !== input.shopId) return { ok: true, added: false };
+    if (!existing && (input.updateOnly || current.shops.some(shop => current.cache[shop.id]?.publishedShopId === input.shopId))) return { ok: true, added: false };
     const id = current.shops.some(shop => shop.id === input.slug) ? `shop-${input.shopId}` : input.slug;
     const entry = {
       id, name: input.name, area: inferArea(input.address) || "未設定", cuisine: industries[input.industry],
@@ -69,7 +70,22 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
       ...(input.network ? { networkUrl: `${page}/agent/${input.network}` } : {}),
       ...(input.reservations ? { reservationUrl: input.industry === "restaurant" ? `${page}/reserve` : `${page}?pane=reserve` } : {}),
     };
-    await store.save([...current.shops, entry], { [id]: { publishedShopId: input.shopId, status: "connected" } }, current.revision);
+    if (existing) {
+      const updated = { ...existing, reservationEnabled: entry.reservationEnabled };
+      const previousIndustry = current.cache[existing.id]?.publishedIndustry;
+      const wasGenerated = previousIndustry ? existing.cuisine === industries[previousIndustry] : Object.values(industries).includes(existing.cuisine);
+      if (wasGenerated) updated.cuisine = industries[input.industry];
+      for (const field of ["networkUrl", "reservationUrl"]) {
+        if (entry[field]) updated[field] = entry[field];
+        else delete updated[field];
+      }
+      if (existing.networkUrl !== updated.networkUrl) delete updated.mcpUrl;
+      if (previousIndustry !== input.industry || JSON.stringify(updated) !== JSON.stringify(existing)) {
+        await store.save(current.shops.map(shop => shop.id === existing.id ? updated : shop), { [existing.id]: { publishedIndustry: input.industry } }, current.revision);
+      }
+      return { ok: true, added: false };
+    }
+    await store.save([...current.shops, entry], { [id]: { publishedShopId: input.shopId, publishedIndustry: input.industry, status: "connected" } }, current.revision);
     return { ok: true, added: true };
   }
   return createServer(async (req, res) => {

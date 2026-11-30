@@ -39,10 +39,25 @@ export class ShopInquiries {
     const previous = this.activePlan();
     this.approved = null;
     if (!Number.isInteger(offset) || offset < 0) return { ok: false, reason: "確認する範囲が正しくありません。" };
-    const text = this.getUserMessage().normalize("NFKC").replace(/\s/g, "");
+    const reply = this.getUserMessage().normalize("NFKC").trim();
+    const text = reply.replace(/\s/g, "");
     const any = /^(おまかせ|指定なし)(で|です|お願いします|でお願いします|でいいです|で良いです)?[。.!！]*$/.test(text)
       || /^(?:おまかせ[・、,/]?どこでも|どこでも[・、,/]?おまかせ)(?:で(?:す|お願いします|いいです|良いです)|いいです|良いです)?[。.!！]*$/.test(text);
-    const unrestricted = field => any || new RegExp(`${field === "cuisine" ? "(?:ジャンル|料理|食事)" : "(?:場所|地域|エリア)"}.{0,12}(?:指定なし|おまかせ|何でも|なんでも|どこでも|問わない|こだわり.{0,3}(?:ない|なし|ありません))`).test(text);
+    const englishAny = /^(?:any(?:thing)?|none|(?:I have )?no preferences?(?: for either)?|I don['’]t have (?:a|any) preference)(?:[.!])?$/i.test(reply);
+    const englishFields = { cuisine: "(?:cuisine|food|genre)", area: "(?:area|location|neighbou?rhood)" };
+    const clauses = reply.replace(/[.!]$/, "").split(/\s*(?:,\s*(?:and\s+)?|\band\b)\s*/i);
+    const answers = clauses.map(clause => {
+      if (/^anywhere$/i.test(clause)) return "area";
+      return Object.keys(englishFields).find(field => {
+        const noun = englishFields[field];
+        return new RegExp(`^(?:(?:any|no preference (?:for|on)) ${noun}|${noun}\\s*[:=-]\\s*(?:any|no preference))$`, "i").test(clause);
+      });
+    });
+    const unrestricted = field => {
+      if (any || englishAny || (answers.every(Boolean) && answers.includes(field))) return true;
+      const japanese = field === "cuisine" ? "ジャンル|料理|食事" : "場所|地域|エリア";
+      return new RegExp(`(?:${japanese}).{0,12}(?:指定なし|おまかせ|何でも|なんでも|どこでも|問わない|こだわり.{0,3}(?:ない|なし|ありません))`).test(text);
+    };
     const resolve = (field, value) => value.trim() ? normalizeShopFilter(value) : (unrestricted(field) ? "" : this.preferences[field]);
     const preferences = { cuisine: resolve("cuisine", cuisine), area: resolve("area", area) };
     const matches = page.listShops({ cuisine: preferences.cuisine ?? "", area: preferences.area ?? "", purpose }).filter(hasAgent);
@@ -91,10 +106,20 @@ export class ShopInquiries {
     return this.activePlan()?.shops.some(shop => shop.networkUrl === url) || false;
   }
 
-  canContactMcp(ref) {
+  canContactMcp(ref, source) {
     try {
       const url = new URL(typeof ref === "string" ? ref : ref.url);
-      return this.activePlan()?.shops.some(shop => new URL(shop.networkUrl).origin === url.origin) || false;
+      return this.activePlan()?.shops.some(shop => {
+        if (source && shop.networkUrl !== source.networkUrl) return false;
+        if (shop.mcpUrl) return url.href === shop.mcpUrl;
+        if (url.href === new URL("mcp", shop.networkUrl).href) return true;
+        if (!source?.endpoints.has(url.href) || url.origin !== new URL(shop.networkUrl).origin || url.username || url.password) return false;
+        // Shared deployments serve each storefront under /s/<slug>. Its peer may not claim a sibling's endpoint.
+        const tenant = url.pathname.match(/^\/s\/[^/]+(?:\/|$)/)?.[0];
+        if (tenant && !new URL(shop.networkUrl).pathname.startsWith(tenant)) return false;
+        return !this.getPage().shops.some(other => other.id !== shop.id && other.networkUrl &&
+          (other.mcpUrl || new URL("mcp", other.networkUrl).href) === url.href);
+      }) || false;
     } catch { return false; }
   }
 
@@ -107,29 +132,41 @@ export class ShopInquiries {
 export function installInquiryPolicy(engine, inquiries) {
   engine.consent.clear();
   engine.onConsent = info => inquiries.decision(info);
+  const sources = new WeakMap();
   const resolveRemote = engine.resolveRemote.bind(engine);
   engine.resolveRemote = (url, ...args) => {
     if (!inquiries.canContactNetwork(url)) throw new Error("先に確認先の件数を確認してください。");
-    return resolveRemote(url, ...args);
+    return Promise.resolve(resolveRemote(url, ...args)).then(session => {
+      if (session?.manifest && session.network) {
+        const endpoints = new Set(session.network.config.tools.flatMap(agent => (agent.tools || [])
+          .filter(ref => session.network.classifyTool(ref).kind === "mcp")
+          .map(ref => typeof ref === "string" ? ref : ref.url)));
+        sources.set(session.manifest, { networkUrl: url, endpoints });
+      }
+      return session;
+    });
   };
   const resolveMcp = engine.resolveMcp.bind(engine);
-  engine.resolveMcp = (ref, ...args) => {
-    if (!inquiries.canContactMcp(ref)) throw new Error("確認した確認先に含まれない接続先です。");
+  engine.resolveMcp = (ref, parentSpan, slyData, manifest) => {
+    if (!inquiries.canContactMcp(ref, sources.get(manifest))) throw new Error("確認した確認先に含まれない接続先です。");
     const plan = inquiries.activePlan();
-    if (plan?.purpose !== "introduction") return resolveMcp(ref, ...args);
-    return Promise.resolve(resolveMcp(ref, ...args)).then(client => {
+    const introduction = plan?.purpose === "introduction";
+    return Promise.resolve(resolveMcp(ref, parentSpan, slyData, manifest)).then(client => {
       const allowed = new Set();
       const check = () => { if (inquiries.activePlan() !== plan) throw new Error("問い合わせ先をもう一度確認してください。"); };
       return {
+        url: client.url,
         listTools: async (...params) => {
           check();
-          const tools = (await client.listTools(...params)).filter(tool => tool.annotations?.readOnlyHint === true || ["get_shop_info", "check_availability", "find_menu_items"].includes(tool.name));
+          const listed = await client.listTools(...params);
+          if (!introduction) return listed;
+          const tools = listed.filter(tool => tool.annotations?.readOnlyHint === true || ["get_shop_info", "check_availability", "find_menu_items"].includes(tool.name));
           for (const tool of tools) allowed.add(tool.name);
           return tools;
         },
         callTool: (name, ...params) => {
           check();
-          if (!allowed.has(name)) throw new Error("店舗紹介では読み取り専用の問い合わせだけを利用できます。");
+          if (introduction && !allowed.has(name)) throw new Error("店舗紹介では読み取り専用の問い合わせだけを利用できます。");
           return client.callTool(name, ...params);
         },
       };

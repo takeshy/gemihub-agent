@@ -38,7 +38,7 @@ test("queue selects confirmed due bookings, catches up, deduplicates concurrent 
   try {
     const shop = await store.createShop("owner@example.com");
     shop.published = structuredClone(sample);
-    shop.google = { folderId: "folder", specId: "spec", historyId: "history" };
+    shop.storage = { provider: "gcs", folderId: "folder", specId: "spec", historyId: "history" };
     await store.saveShop(shop);
     const now = Date.parse("2026-11-06T01:00:00Z");
     const due = booking(shop.id, "due", now + 25 * hour);

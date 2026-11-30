@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 COPY apps/shop/package.json apps/shop/package.json
 RUN npm ci --ignore-scripts
 COPY apps/shop apps/shop
+COPY site/voice-chat.js site/voice-audio.js site/voice-chat.css site/
 RUN npm run build:shop
 USER node
 WORKDIR /app/apps/shop

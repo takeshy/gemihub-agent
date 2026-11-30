@@ -2,7 +2,7 @@ import { parseExternalAgent } from "../site/runtime/kernel.js";
 import { safeName } from "../site/runtime/runner.js";
 import { shopPhoneUrl } from "../site/shop-data.js";
 
-export const SHOP_FIELDS = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "description", "address", "phone", "phoneReservationEnabled", "reservationEnabled", "reservationUrl"];
+export const SHOP_FIELDS = ["id", "name", "area", "cuisine", "pageUrl", "networkUrl", "mcpUrl", "description", "address", "phone", "phoneReservationEnabled", "reservationEnabled", "reservationUrl"];
 
 export function validateShops(config, { production = false } = {}) {
   if (config?.version !== 1 || !Array.isArray(config.shops)) throw new Error("shops.json: version:1 と shops の配列が必要です。");
@@ -19,11 +19,12 @@ export function validateShops(config, { production = false } = {}) {
     if (shop.phoneReservationEnabled !== undefined && typeof shop.phoneReservationEnabled !== "boolean") throw new Error("shops.json: 電話予約可は真偽値にしてください。");
     if (shop.phoneReservationEnabled && !shopPhoneUrl(shop)) throw new Error("shops.json: 電話予約を案内する店には電話番号が必要です。");
     if (shop.networkUrl !== undefined && typeof shop.networkUrl !== "string") throw new Error("shops.json: networkUrl は文字列にしてください。");
+    if (shop.mcpUrl !== undefined && (typeof shop.mcpUrl !== "string" || !shop.networkUrl)) throw new Error("MCPの登録にはネットワークURLが必要です。");
     if (shop.description !== undefined && (typeof shop.description !== "string" || shop.description.length > 2000)) throw new Error("shops.json: 紹介文は2000文字以内にしてください。");
     if (shop.reservationEnabled !== undefined && typeof shop.reservationEnabled !== "boolean") throw new Error("shops.json: 予約対応は真偽値にしてください。");
     if (shop.reservationUrl !== undefined && typeof shop.reservationUrl !== "string") throw new Error("shops.json: reservationUrl は文字列にしてください。");
     if (shop.reservationEnabled === true && !shop.reservationUrl) throw new Error("shops.json: 予約対応の店には予約ページURLが必要です。");
-    const values = [["pageUrl", shop.pageUrl], ...(shop.networkUrl ? [["networkUrl", shop.networkUrl]] : []), ...(shop.reservationUrl ? [["reservationUrl", shop.reservationUrl]] : [])];
+    const values = [["pageUrl", shop.pageUrl], ...(shop.networkUrl ? [["networkUrl", shop.networkUrl]] : []), ...(shop.mcpUrl ? [["mcpUrl", shop.mcpUrl]] : []), ...(shop.reservationUrl ? [["reservationUrl", shop.reservationUrl]] : [])];
     const urls = values.map(([key, value]) => {
       const url = new URL(value);
       const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);

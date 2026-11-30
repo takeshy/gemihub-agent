@@ -43,9 +43,9 @@ export function appendCookie(res: ServerResponse, value: string) {
   res.setHeader("Set-Cookie", [...(Array.isArray(current) ? current : current ? [String(current)] : []), value]);
 }
 export function equal(a: string, b: string) {
-  return (
-    a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
-  );
+  // Compare byte lengths: equal UTF-16 lengths can still differ in UTF-8 and make timingSafeEqual throw.
+  const left = Buffer.from(a), right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
 }
 export function checkOrigin(req: IncomingMessage) {
   if (req.headers.origin !== origin())

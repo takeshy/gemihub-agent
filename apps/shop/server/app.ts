@@ -1963,10 +1963,11 @@ export function createApp(
             if (done && done.email !== user.email) fail(409, tr("処理IDが重複しています"));
             const saved = await store.get<User>("user", user.email) || fail(403, tr("審査員としてログインしてください"));
             if (!done) {
-              const day = new Date().toISOString().slice(0, 10);
+              const previous = saved.shopId ? await store.get<Shop>("shop", saved.shopId) : undefined;
+              // The daily limit follows the shop's calendar day, not UTC.
+              const day = dateIn(new Date(), regionOf(previous?.published).timeZone);
               const usage = await store.get<JudgeUsage>("judgeUsage", user.email) || { email: user.email, count: 0 };
               const resets = usage.resets?.day === day ? usage.resets.count : 0;
-              const previous = saved.shopId ? await store.get<Shop>("shop", saved.shopId) : undefined;
               if (previous) {
                 await store.locked(previous.id, () => store.locked(bookingLockKey(previous.id), () => store.locked(mailLockKey(previous.id), async () => {
                   const fresh = (await store.get<Shop>("shop", previous.id))!;

@@ -273,12 +273,13 @@ export class Store {
   }
   async hasPreviousBookings(shop: Shop): Promise<boolean> {
     if (isArchivedShop(shop) || shop.published?.industry !== "other" || shop.published.reservationsEnabled !== false) return false;
-    // Older information-only storefronts may still have bookings or unfinished payments.
-    for (const kind of ["booking", "checkout", "transfer", "slotWish"]) {
-      if (this.memory ? (await this.records(kind, shop)).length > 0 :
-        !(await this.firestore!.collection("gemihub_state").where("scope", "==", `${kind}:${shop.id}`).limit(1).get()).empty) return true;
-    }
-    return false;
+    // Older information-only storefronts may still have bookings or unfinished payments. Expired or
+    // failed checkouts and waitlist wishes never became a booking, so they do not need My Page.
+    // Transfers always belong to a booking, which is checked here.
+    if (this.pending("booking", [], shop.id).length) return true;
+    if (this.memory ? (await this.records("booking", shop)).length > 0 :
+      !(await this.firestore!.collection("gemihub_state").where("scope", "==", `booking:${shop.id}`).limit(1).get()).empty) return true;
+    return (await this.records<Checkout>("checkout", shop)).some(c => c.phase !== "expired" && c.phase !== "failed");
   }
   async recordsForShopId<T>(kind: string, shopId: string): Promise<T[]> {
     const shop = await this.shop(shopId);

@@ -1093,7 +1093,7 @@ export function ConfigEditor({
           }
         />
       </Field>
-      <SpecialDays hours={c.hours} staff={bookingStaff(c)} onChange={specialDays => put("hours", { ...c.hours, specialDays })} />
+      <SpecialDays hours={c.hours} staff={bookingStaff(c)} timeZone={regionOf(c).timeZone} onChange={specialDays => put("hours", { ...c.hours, specialDays })} />
       </>}
       {section === "seating" && <SeatSettings config={c} onChange={seating => put("seating", seating)} />}
       {(!section || section === "rules") && <>
@@ -2138,7 +2138,7 @@ export function PublicShop({
 }
 
 /** Dates with their own hours: open on a holiday that falls on a closed weekday, or open late on one date. */
-function SpecialDays({ hours, staff, onChange }: { hours: ShopConfig["hours"]; staff: ShopConfig["staff"]; onChange: (value: NonNullable<ShopConfig["hours"]["specialDays"]>) => void }) {
+function SpecialDays({ hours, staff, timeZone, onChange }: { hours: ShopConfig["hours"]; staff: ShopConfig["staff"]; timeZone: string; onChange: (value: NonNullable<ShopConfig["hours"]["specialDays"]>) => void }) {
   const days = hours.specialDays || [];
   const change = (index: number, value: Partial<(typeof days)[number]>) => onChange(days.map((day, i) => i === index ? { ...day, ...value } : day));
   // Everyone works unless the owner narrows the date down; choosing everyone again goes back to "everyone".
@@ -2162,12 +2162,14 @@ function SpecialDays({ hours, staff, onChange }: { hours: ShopConfig["hours"]; s
         <p className="small muted">{day.staffIds ? day.staffIds.length ? tr("選んだスタッフだけが、ふだんの勤務にかかわらずこの時間で予約を受けます。") : tr("出勤するスタッフを1人以上選んでください。") : tr("全員が出勤します。ふだんの勤務にかかわらず、この時間で予約を受けます。")}</p>
       </fieldset>}
     </div>)}
-    <button type="button" disabled={days.length >= 100} onClick={() => onChange([...days, { date: nextFreeDate(days.map(day => day.date)), start: hours.start, end: hours.end }])}>{tr("特別営業日を追加")}</button>
+    <button type="button" disabled={days.length >= 100} onClick={() => onChange([...days, { date: nextFreeDate(days.map(day => day.date), timeZone), start: hours.start, end: hours.end }])}>{tr("特別営業日を追加")}</button>
   </fieldset>;
 }
-const nextFreeDate = (taken: string[]) => {
+// Count from today in the shop's time zone, not the UTC date.
+const nextFreeDate = (taken: string[], timeZone: string) => {
+  const today = Date.parse(`${dateIn(new Date(), timeZone)}T00:00:00Z`);
   for (let day = 1; ; day++) {
-    const date = new Date(Date.now() + day * 86400000).toISOString().slice(0, 10);
+    const date = new Date(today + day * 86400000).toISOString().slice(0, 10);
     if (!taken.includes(date)) return date;
   }
 };

@@ -1,3 +1,4 @@
+import geminiModels from "../shared/gemini-models.json" with { type: "json" };
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { once } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -47,7 +48,7 @@ function firestoreAiState(): AiState {
 /** A same-origin Gemini gateway. Provider credentials never leave this process. */
 export function publicAi({ env = process.env, fetch: fetchImpl = globalThis.fetch, state, now = () => Date.now() }: { env?: Record<string, string | undefined>; fetch?: typeof fetch; state?: AiState; now?: () => number } = {}) {
   const secret = env.SESSION_SECRET || randomBytes(32).toString("hex");
-  const key = env.GEMINI_API_KEY || "", model = env.GEMINI_PUBLIC_MODEL || env.GEMINI_MODEL || env.VERTEX_MODEL || "gemini-4-hydrogen";
+  const key = env.GEMINI_API_KEY || "", model = env.GEMINI_PUBLIC_MODEL || env.GEMINI_MODEL || env.VERTEX_MODEL || geminiModels.text;
   const reasoning = ["low", "medium", "high"].includes(env.GEMINI_THINKING_LEVEL || "") ? env.GEMINI_THINKING_LEVEL! : "low";
   const enabled = !!key && env.PUBLIC_AI_MODE !== "byok";
   const limit = (name: string, fallback: number) => { const n = Number(env[name]); return Number.isSafeInteger(n) && n > 0 ? n : fallback; };

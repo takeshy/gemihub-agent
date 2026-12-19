@@ -1761,7 +1761,7 @@
   "スプレッドシートの列構造が変更されています。schema.md の列順に戻してください。": "Spreadsheet columns have changed. Restore the column order in schema.md.",
   "ページのIDと行が一致しません": "Page ID does not match its row",
   "メール宛先が不正です": "Invalid email recipient",
-  "AI画像生成にはサーバーの Vertex AI 接続設定が必要です。": "AI image generation requires the server's Vertex AI connection.",
+  "AI画像生成にはサーバーの Gemini API キーまたは Vertex AI の接続設定が必要です。": "AI image generation requires a server-side Gemini API key or a Vertex AI connection.",
   "画像を生成できませんでした。指示を見直して再度お試しください。": "Unable to generate an image. Review your instructions and try again.",
   "同じ画像を重複して選択できません": "You cannot select the same image twice",
   "メニュー画像-{0}": "Service image-{0}",

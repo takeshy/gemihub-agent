@@ -67,7 +67,7 @@
   }
 
   function site() {
-    const managed = config.ai !== "byok", model = "gemini-4-hydrogen";
+    const managed = config.ai !== "byok", model = "gemini-helium";
     const answer = "Storybookの固定の返答です。実際のAIには接続していません。";
     return (url, method, body) => {
       const path = url.pathname;

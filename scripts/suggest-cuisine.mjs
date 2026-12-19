@@ -1,5 +1,6 @@
+import geminiModels from "../apps/shop/shared/gemini-models.json" with { type: "json" };
 export const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-export const GEMINI_DECISION_MODEL = "gemini-decision-1";
+export const GEMINI_DECISION_MODEL = geminiModels.decision;
 export const cuisineSetupMessage = "ジャンルの自動入力には、管理サーバーの環境変数 GEMINI_API_KEY を設定してください。手入力でも保存できます。";
 
 // Decisions selects a supplied category instead of generating a new genre name.

@@ -53,10 +53,12 @@ test("public voice authenticates the site session, fixes model/tools, relays PCM
   assert.deepEqual(await next, { type: "cancel", id: switching.id });
   const closed = once(ws, "close"); ws.close(); await closed;
   assert.equal(ended, 1);
+  env.PUBLIC_AI_LIVE_MODEL = "";
   const shopSocket=await open();
   const shopMessage=()=>once(shopSocket,"message").then(([data])=>JSON.parse(String(data)));
   next=shopMessage(); shopSocket.send(JSON.stringify({type:"start",token:session.token,language:"ja",scope:"shop"}));
   assert.equal((await next).type,"ready");
+  assert.equal(parameters!.model, "gemini-live-1");
   assert.deepEqual((parameters!.config!.tools![0] as any).functionDeclarations.map((tool:any)=>tool.name),["consult"]);
   assert.match(String(parameters!.config!.systemInstruction),/current shop/);
   const repliesBefore=replies.length;

@@ -1,3 +1,4 @@
+import geminiModels from "../shared/gemini-models.json" with { type: "json" };
 import { tr } from "../shared/i18n.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { GoogleGenAI, Modality, ThinkingLevel, type Content, type GenerateContentResponse, type Part } from "@google/genai";
@@ -88,7 +89,7 @@ export function openAiStatus() {
   return { key: !!process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL || "", designModel: process.env.OPENAI_DESIGN_MODEL || "", imageModel: process.env.OPENAI_IMAGE_MODEL || "" };
 }
 export function vertexStatus() {
-  return { project: !!process.env.GOOGLE_CLOUD_PROJECT, apiKey: !!process.env.GEMINI_API_KEY && process.env.GOOGLE_AI_AUTH !== "vertex", model: googleTextModel(), designModel: process.env.GEMINI_DESIGN_MODEL || process.env.VERTEX_DESIGN_MODEL || "", imageModel: process.env.GEMINI_IMAGE_MODEL || "gemini-nano-banana-2.1" };
+  return { project: !!process.env.GOOGLE_CLOUD_PROJECT, apiKey: !!process.env.GEMINI_API_KEY && process.env.GOOGLE_AI_AUTH !== "vertex", model: googleTextModel(), designModel: process.env.GEMINI_DESIGN_MODEL || process.env.VERTEX_DESIGN_MODEL || "", imageModel: process.env.GEMINI_IMAGE_MODEL || geminiModels.image };
 }
 /** Whether a provider has the credentials and models every feature needs. */
 export function providerReady(provider: AiProvider) {
@@ -97,7 +98,7 @@ export function providerReady(provider: AiProvider) {
   return (s.apiKey || s.project) && !!s.model;
 }
 
-function googleTextModel() { return process.env.GEMINI_MODEL || process.env.VERTEX_MODEL || (process.env.GEMINI_API_KEY ? "gemini-4-hydrogen" : ""); }
+function googleTextModel() { return process.env.GEMINI_MODEL || process.env.VERTEX_MODEL || (process.env.GEMINI_API_KEY ? geminiModels.text : ""); }
 function googleThinking() { return { thinkingLevel: ({ low: ThinkingLevel.LOW, medium: ThinkingLevel.MEDIUM, high: ThinkingLevel.HIGH } as Record<string, ThinkingLevel>)[process.env.GEMINI_THINKING_LEVEL || "low"] || ThinkingLevel.LOW }; }
 let vertexOverride: Pick<GoogleGenAI, "models"> | undefined;
 /** Tests replace the Vertex AI client; production always builds a real one. */
@@ -242,9 +243,10 @@ export async function generateImageData(input: { prompt: string; aspectRatio: st
     const data = response.data?.[0]?.b64_json;
     return data ? { mimeType: "image/jpeg", data, model: status.imageModel } : undefined;
   }
-  if (!process.env.GOOGLE_CLOUD_PROJECT) throw unavailable(tr("AI画像生成にはサーバーの Vertex AI 接続設定が必要です。"));
+  const status = vertexStatus();
+  if (!status.apiKey && !status.project) throw unavailable(tr("AI画像生成にはサーバーの Gemini API キーまたは Vertex AI の接続設定が必要です。"));
   await beforeModelCall();
-  const model = vertexStatus().imageModel;
+  const model = status.imageModel;
   const response = await vertexClient(process.env.VERTEX_IMAGE_LOCATION || process.env.GOOGLE_CLOUD_LOCATION || "global").models.generateContent({
     model, contents: [{ role: "user", parts: [{ text: input.prompt }, ...(input.reference ? [{ inlineData: input.reference }] : [])] }],
     config: { responseModalities: [Modality.TEXT, Modality.IMAGE], imageConfig: { aspectRatio: input.aspectRatio }, httpOptions: { timeout: 180000 } },

@@ -10,7 +10,7 @@
 
 親の案内ページには「デモサイト」と体験用の説明を表示し、店舗を開いている間もヘッダーに「デモ」を表示する。この表示は `dev.gemihub.net` に限定し、管理画面で変更したページデザインにも適用する。3つのdevホストの全レスポンスには `X-Robots-Tag: noindex, nofollow` を付け、検索エンジンへの掲載を除外する。
 
-店舗のテーマ・ページHTML/CSS生成には `GEMINI_DESIGN_MODEL=gemini-4-neon` を明示する。通常の案内・チャットと画面レビューは `vertex_model` を使い、音声・画像生成は各専用モデルを使う。
+店舗のテーマ・ページHTML/CSS生成には `GEMINI_DESIGN_MODEL=gemini-4-neon` を明示する。通常の案内・チャットと画面レビューは `vertex_model` を使い、音声・画像生成は各専用モデルを使う。既存の環境で Helium に切り替える場合は Terraform の `vertex_model` も更新する。イメージだけのデプロイでは現在の指定を維持する。
 
 音声はdevでの繰り返し確認に備え、接続元ごとの上限を1日60回に設定する。サイト全体の上限も1日60回のままとし、同時接続数の制限も維持する。
 
@@ -37,7 +37,7 @@
 cp infra/dev/backend.hcl.example infra/dev/backend.hcl
 # infra/dev/terraform.tfvars に一意なイメージタグと利用可能なモデル名を指定する。
 # app_image = "asia-northeast1-docker.pkg.dev/geminihub-486523/gemihub-dev/app:<release-tag>"
-# vertex_model = "<available-model>"
+# vertex_model = "gemini-helium"
 terraform -chdir=infra/dev init -backend-config=backend.hcl
 terraform -chdir=infra/dev plan -out=dev.tfplan
 terraform -chdir=infra/dev apply dev.tfplan
@@ -73,6 +73,8 @@ python3 infra/dev/deploy.py
 ```
 
 既定ではローカルの `HEAD` を配備します。対象を固定するには `python3 infra/dev/deploy.py <コミットSHA>` と指定できます。コミット済みのファイルからCloud Buildでビルドし、イメージのダイジェストをTerraformに渡します。Terraformのstate接続設定はリポジトリから、現在のモデルはVMメタデータから取得します。元の端末の `.env`、`terraform.tfvars`、Terraform作業ディレクトリをコピーする必要はありません。アプリの秘密はVMが既存のSecret Managerから読み込みます。
+
+テキストモデルも更新する場合は `python3 infra/dev/deploy.py --use-default-model <コミットSHA>` を使います。対象コミットの `apps/shop/shared/gemini-models.json` の `text` を Terraform の `vertex_model` に指定します。オプションを省略すると現在のモデルを維持します。
 
 スクリプトは既存Agent VMの配備用メタデータだけが変わるTerraform planを適用し、IAP経由でAgentを更新します。Caddyの他サービス向け追記を保持した状態で設定を検証し、親・運営管理・店舗・デモのHTTPS応答と対象イメージの稼働を確認します。VMの新規作成や共有リソースの更新には「初回の配備」の手順を使います。
 

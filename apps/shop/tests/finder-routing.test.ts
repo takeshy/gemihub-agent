@@ -14,7 +14,7 @@ const answers = (extra: Record<string, unknown> = {}) => ({
 
 test("one Decisions request selects intent, required capabilities and multiple known shops", async () => {
   const request = finderDecisionRequest(input);
-  assert.equal(request.model, "gemini-decision-1");
+  assert.equal(request.model, "gemini-decision-2");
   assert.equal(Object.keys(request.questions).length, 7);
   assert.match(JSON.stringify(request.questions.shop_0), /Num05/);
   assert.equal((request as any).tools, undefined);
@@ -29,6 +29,15 @@ test("one Decisions request selects intent, required capabilities and multiple k
   assert.equal(result.needsAvailability, false);
   assert.deepEqual(parseFinderDecision(input, answers({ shop_1: { type: "noul", noul: 0.9 } })).shopIds, ["nail", "food"]);
   assert.deepEqual(parseFinderDecision(input, answers({ shop_0: { type: "noul", noul: 0.01 } })).shopIds, []);
+});
+
+test("Decision 2 accepts probabilities across the full zero-to-one range", () => {
+  const result = parseFinderDecision(input, answers({
+    inquiry: { type: "noul", noul: 0.004 }, availability: { type: "noul", noul: 0 },
+    shop_0: { type: "noul", noul: 1 }, shop_1: { type: "noul", noul: 0.001 },
+  }));
+  assert.equal(result.fast, true);
+  assert.deepEqual(result.shopIds, ["nail"]);
 });
 
 test("uncertain or malformed decisions never take the deterministic introduction path", () => {

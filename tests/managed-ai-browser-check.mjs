@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL("../", import.meta.url)), originalCwd = proce
 const scratch = await mkdtemp(join(tmpdir(), "managed-ai-browser-"));
 const nativeFetch = globalThis.fetch, serverKey = "server-secret-never-in-browser", calls = [];
 const sse = content => `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
-process.env.DEMO_MODE = "true"; process.env.GEMINI_API_KEY = serverKey; process.env.GEMINI_MODEL = "gemini-4-hydrogen";
+process.env.DEMO_MODE = "true"; process.env.GEMINI_API_KEY = serverKey; process.env.GEMINI_MODEL = "gemini-helium";
 globalThis.fetch = async (url, options) => {
   if (String(url) === "https://generativelanguage.googleapis.com/v1beta/decisions") {
     assert.equal(options.headers["x-goog-api-key"], serverKey);
@@ -76,7 +76,9 @@ try {
     assert.deepEqual(errors, []); await page.screenshot({ path: join(root, `test-results/managed-ai/${name}-${width}.png`), fullPage: true });
     console.log(`${name} ${width}px: managed without a key, BYOK, managed again; server key stayed private.`); await context.close();
   }
-  assert.ok(calls.length >= 8); await store.close();
+  assert.ok(calls.length >= 8);
+  assert.ok(calls.every(call => call.model === "gemini-helium" && call.reasoning_effort === "low"));
+  await store.close();
 } finally {
   await browser?.close();
   for (const server of [finder, shop]) if (server) { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }

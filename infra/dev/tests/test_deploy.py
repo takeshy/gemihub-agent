@@ -35,6 +35,20 @@ def saved_plan():
 
 
 class PortableDeploymentTest(unittest.TestCase):
+    def test_model_update_must_match_the_requested_model_and_retain_secret_references(self):
+        plan = saved_plan()
+        metadata = plan["resource_changes"][0]["change"]["after"]["metadata"]
+        config = json.loads(metadata["gemihub-dev-config"])
+        config["model"] = "gemini-helium"
+        metadata["gemihub-dev-config"] = json.dumps(config)
+        self.assertEqual(client.approved_plan(plan, IMAGE, "gemini-helium"), ("proxy", ["gemihub-dev-config"]))
+        with self.assertRaises(ValueError):
+            client.approved_plan(plan, IMAGE, "gemini-other")
+        config["secrets"] = {"KEY": "unexpected"}
+        metadata["gemihub-dev-config"] = json.dumps(config)
+        with self.assertRaises(ValueError):
+            client.approved_plan(plan, IMAGE, "gemini-helium")
+
     def test_plan_accepts_only_the_existing_vm_and_release_metadata(self):
         plan = saved_plan()
         plan["resource_changes"][0]["change"]["after"]["metadata"]["gemihub-dev-caddy"] = "new-proxy"

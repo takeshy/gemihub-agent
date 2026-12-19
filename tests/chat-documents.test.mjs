@@ -39,8 +39,17 @@ test("PDF extraction uses only the operator's Gemini key and rejects partial and
   assert.equal((await read({ name: "施設案内.pdf", data })).text, "公民館は9時に開館します。");
   assert.equal(request.headers["x-goog-api-key"], "private-fixture-key");
   const payload = JSON.parse(request.body);
+  assert.match(request.url, /gemini-helium:generateContent$/);
   assert.equal(payload.contents[0].parts[0].inlineData.data, data);
+  assert.deepEqual(payload.contents[0].parts[0].documentMetadata.contentLayers, ["PAGE_IMAGE", "PAGE_TEXT"]);
+  assert.equal(payload.generationConfig.thinkingConfig.thinkingLevel, "LOW");
   assert.ok(!request.body.includes("private-fixture-key"));
+  const custom = createDocumentImporter({ apiKey: "private-fixture-key", model: "custom-model", fetch: async (url, options) => {
+    assert.match(url, /custom-model:generateContent$/);
+    assert.equal(JSON.parse(options.body).contents[0].parts[0].documentMetadata, undefined);
+    return Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "ok" }] } }] });
+  } });
+  assert.equal((await custom({ name: "test.pdf", data })).text, "ok");
   for (const response of [new Response("error", { status: 500 }), Response.json({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "incomplete" }] } }] }), Response.json({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "private-fixture-key" }] } }] })]) {
     const failed = createDocumentImporter({ apiKey: "private-fixture-key", fetch: async () => response });
     await assert.rejects(failed({ name: "施設案内.pdf", data }), { status: 502 });

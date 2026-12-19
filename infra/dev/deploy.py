@@ -27,7 +27,7 @@ def output(*args, cwd=ROOT):
     return subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
 
 
-def approved_plan(plan, image):
+def approved_plan(plan, image, model=None):
     changes = plan["resource_changes"]
     for change in changes:
         if change["change"]["actions"] != ["no-op"] and change["address"] != "google_compute_instance.dev":
@@ -48,7 +48,10 @@ def approved_plan(plan, image):
         raise ValueError("The saved plan changes metadata outside the Agent release")
     old_config = json.loads(old[f"{VM}-config"])
     new_config = json.loads(new[f"{VM}-config"])
-    if new_config != {**old_config, "image": image}:
+    expected = {**old_config, "image": image}
+    if model is not None:
+        expected["model"] = model
+    if new_config != expected:
         raise ValueError("The saved plan changes the Agent model or secret references")
     return old[f"{VM}-caddy"], sorted(changed)
 
@@ -79,7 +82,7 @@ def build_image(source, commit):
     raise TimeoutError(f"Cloud Build {build_id} is still running")
 
 
-def deploy(ref):
+def deploy(ref, use_default_model=False):
     for executable in ("git", "tar", "gcloud", "terraform"):
         if not shutil.which(executable):
             raise RuntimeError(f"Required command not found: {executable}")
@@ -100,13 +103,20 @@ def deploy(ref):
         archive = stage / "source.tar"
         subprocess.run(["git", "archive", "--format=tar", f"--output={archive}", commit], cwd=ROOT, check=True)
         subprocess.run(["tar", "-xf", str(archive), "-C", str(source)], check=True)
+        model = config["model"]
+        if use_default_model:
+            model = json.loads((source / "apps/shop/shared/gemini-models.json").read_text())["text"]
+            if not isinstance(model, str) or not re.fullmatch(r"gemini-[a-z0-9.-]+", model):
+                raise ValueError("Invalid default Gemini text model in the selected commit")
+        print(f"Agent text model: {config['model']} -> {model}", flush=True)
         image = build_image(source, commit)
         terraform = ("terraform", f"-chdir={source / 'infra/dev'}")
         subprocess.run([*terraform, "init", "-input=false", "-lockfile=readonly", "-backend-config=backend.hcl.example"], check=True)
         plan = stage / "release.tfplan"
         output(*terraform, "plan", "-input=false", "-no-color", f"-out={plan}",
-               f"-var=project_id={PROJECT}", f"-var=vertex_model={config['model']}", f"-var=app_image={image}")
-        previous_caddy, changed = approved_plan(json.loads(output(*terraform, "show", "-json", str(plan))), image)
+               f"-var=project_id={PROJECT}", f"-var=vertex_model={model}", f"-var=app_image={image}")
+        previous_caddy, changed = approved_plan(json.loads(output(*terraform, "show", "-json", str(plan))), image,
+                                                model if use_default_model else None)
         print("Agent metadata: " + (", ".join(changed) or "already current"), flush=True)
         subprocess.run([*terraform, "apply", "-input=false", str(plan)], check=True)
         with (HERE / "deploy-on-vm.py").open("rb") as script:
@@ -121,8 +131,9 @@ def deploy(ref):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("ref", nargs="?", default="HEAD", help="Git commit, tag, or branch to deploy (default: HEAD)")
+    parser.add_argument("--use-default-model", action="store_true", help="Set the VM text model to the selected commit's default")
     args = parser.parse_args()
     try:
-        deploy(args.ref)
+        deploy(args.ref, args.use_default_model)
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Deployment failed: {error}\n")

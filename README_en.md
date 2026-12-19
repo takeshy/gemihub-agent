@@ -53,10 +53,11 @@ When managed voice AI is enabled, **Talk to AI** appears beside the heading at t
 ## Core Stack
 
 - **Google Gemini API**
-  - Shop discovery & agent queries: `gemini-4-hydrogen` (low)
-  - Live voice interaction: `gemini-3.8-live`
-  - Storefront/theme and page HTML/CSS generation: `gemini-4-neon`
-  - Visual review and genre classification support
+  - `gemini-helium` (low) for shop discovery, agent queries and visual review
+  - `gemini-live-1` for live voice conversations
+  - `gemini-4-neon` for storefront theme and page HTML/CSS generation
+  - `gemini-decision-2` for intent, shop and document matching and category suggestions
+  - `gemini-nano-banana-3` for shop image generation
 - **Open Agentic Web** (built on [agentify-website](https://github.com/cognizant-ai-labs/agentic-web))  
   Decentralized federation between the town portal and individual shop agents
 - **Runtime & Frontend**  

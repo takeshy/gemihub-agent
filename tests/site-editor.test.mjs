@@ -86,7 +86,7 @@ test("the fixed Gemini generator uses the server key and low reasoning without e
     calls.push({ url, options }); return Response.json({ candidates: [{ content: { parts: [{ thought: true, text: "reasoning" }, { text: JSON.stringify({ config: current, summary: ["変更案"] }) }] } }] });
   } });
   const result = await generator({ request: "青く", current, shops: [] }); assert.equal(result.config.title, current.title);
-  assert.equal(calls[0].options.headers["x-goog-api-key"], "not-for-browser"); assert.match(calls[0].url, /gemini-4-hydrogen:generateContent$/);
+  assert.equal(calls[0].options.headers["x-goog-api-key"], "not-for-browser"); assert.match(calls[0].url, /gemini-helium:generateContent$/);
   assert.equal(JSON.parse(calls[0].options.body).generationConfig.thinkingConfig.thinkingLevel, "LOW");
   const broken = createSiteDesignGenerator({ apiKey: "private-key", fetch: async () => new Response("private-key upstream detail", { status: 403 }) });
   await assert.rejects(broken({ request: "x", current, shops: [] }), e => e.status === 502 && !e.message.includes("private-key"));

@@ -53,10 +53,11 @@
 ## 主な使用技術
 
 - **Google Gemini API**
-  - 店舗検索・照会：`gemini-4-hydrogen`（low）
-  - 音声対話：`gemini-3.8-live`
-  - 個店テーマ・ページのHTML/CSS生成：`gemini-4-neon`
-  - 画面自動レビュー・ジャンル分類補助
+  - 店舗検索・照会・画面レビューに `gemini-helium`（low）
+  - 音声対話に `gemini-live-1`
+  - 個店テーマ・ページのHTML/CSS生成に `gemini-4-neon`
+  - 検索意図・店舗・資料の判定とジャンル分類に `gemini-decision-2`
+  - 店舗の画像生成に `gemini-nano-banana-3`
 - **Open Agentic Web**（[agentify-website](https://github.com/cognizant-ai-labs/agentic-web) ベース）\
   親ポータルと各店舗 AI 間の分散エージェント連携基盤
 - **ランタイム / フロントエンド**\

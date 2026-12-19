@@ -66,6 +66,7 @@ try {
   shop.on("request", async (req,res) => { if (!(await shopGateway.handle(req,res,[shopOrigin]))) serveShop(req,res); });
   shop.removeAllListeners("upgrade");
   shop.on("upgrade", createPublicLiveUpgrade({ authorize: shopGateway.authorizeLive, allowedOrigins: () => [shopOrigin], env: { GEMINI_API_KEY: serverKey }, connector: async parameters => {
+    assert.equal(parameters.model, "gemini-live-1");
     liveParameters=parameters;
     assert.deepEqual(parameters.config.tools[0].functionDeclarations.map(tool=>tool.name),["consult"]);
     assert.match(String(parameters.config.systemInstruction), /current shop/);
@@ -76,7 +77,8 @@ try {
   } }));
   shopOrigin = await listen(shop); process.env.APP_ORIGIN = shopOrigin;
   const registry = { id: "akari", name: "炉端 灯", area: "東京", cuisine: "和食", pageUrl: shopOrigin + "/s/akari/", networkUrl: shopOrigin + "/s/akari/agent/reservation_concierge", reservationEnabled: false };
-  await writeFile(join(scratch, "site/shop-registry.js"), `export const shops=${JSON.stringify([registry, { ...registry, id: "komado", name: "文具と器 こまど", cuisine: "雑貨", pageUrl: shopOrigin + "/s/komado", networkUrl: shopOrigin + "/s/komado/agent/shop_guide" }])};`);
+  // Use the canonical shop URL so a legacy URL redirect cannot race the voice panel resize.
+  await writeFile(join(scratch, "site/shop-registry.js"), `export const shops=${JSON.stringify([registry, { ...registry, id: "komado", name: "文具と器 こまど", cuisine: "雑貨", pageUrl: shopOrigin + "/s/komado/", networkUrl: shopOrigin + "/s/komado/agent/shop_guide" }])};`);
   await writeFile(join(scratch, "site/chat-documents.json"), JSON.stringify({ version: 1, documents: [{ id: "library", name: "図書館の利用案内.md", text: "中央図書館は午前9時に開館します。", updatedAt: "2026-11-16" }] }));
   const gateway = publicAi({ env: { GEMINI_API_KEY: serverKey }, state: memoryAiState(), fetch: fixtureProvider });
   finder = createServer(async (req, res) => {
@@ -91,6 +93,7 @@ try {
   });
   finder.on("upgrade", createPublicLiveUpgrade({ authorize: gateway.authorizeLive, allowedOrigins: () => [finderOrigin], env: { GEMINI_API_KEY: serverKey }, connector: async parameters => {
     if (refuseNextVoice) { refuseNextVoice = false; throw Object.assign(new Error("quota fixture"), { status: 429 }); }
+    assert.equal(parameters.model, "gemini-live-1");
     liveParameters = parameters;
     return { close() { ended++; }, sendRealtimeInput(input) { frames.push(input); }, sendToolResponse(value) {
       const response = value.functionResponses[0].response; voiceResults.push(response);

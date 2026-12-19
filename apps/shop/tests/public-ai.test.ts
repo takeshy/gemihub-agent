@@ -8,7 +8,7 @@ const key = "server-key-must-not-be-public";
 const text = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
 async function fixture(t: TestContext, upstream: typeof fetch, extra: Record<string, string> = {}) {
   let origin = "";
-  const gateway = publicAi({ env: { GEMINI_API_KEY: key, SESSION_SECRET: "test-signing-secret-".repeat(3), GEMINI_MODEL: "gemini-4-hydrogen", ...extra }, fetch: upstream, state: memoryAiState() });
+  const gateway = publicAi({ env: { GEMINI_API_KEY: key, SESSION_SECRET: "test-signing-secret-".repeat(3), ...extra }, fetch: upstream, state: memoryAiState() });
   const server = createServer((req, res) => { void gateway.handle(req, res, [origin]).then(handled => { if (!handled) { res.writeHead(404); res.end(); } }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -32,9 +32,20 @@ test("managed AI pins provider/model, protects its key, and requires an origin-b
   assert.equal(response.status, 200); assert.match(await response.text(), /Hello/);
   assert.equal(requests.length, 1); assert.equal(requests[0].url, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions");
   assert.equal(requests[0].options.headers.Authorization, `Bearer ${key}`);
-  assert.equal(requests[0].body.model, "gemini-4-hydrogen"); assert.equal(requests[0].body.max_completion_tokens, 4096);
+  assert.equal(requests[0].body.model, "gemini-helium"); assert.equal(requests[0].body.max_completion_tokens, 4096);
   assert.equal(requests[0].body.reasoning_effort, "low");
   assert.equal(requests[0].body.provider, undefined);
+});
+
+test("managed chat respects operator model overrides in priority order", async t => {
+  for (const [env, expected] of [
+    [{ VERTEX_MODEL: "vertex" }, "vertex"],
+    [{ VERTEX_MODEL: "vertex", GEMINI_MODEL: "general" }, "general"],
+    [{ VERTEX_MODEL: "vertex", GEMINI_MODEL: "general", GEMINI_PUBLIC_MODEL: "public" }, "public"],
+  ] as const) {
+    const f = await fixture(t, async () => { throw new Error("unexpected model call"); }, env);
+    assert.equal((await f.session()).model, expected);
+  }
 });
 
 test("finder Decisions routing shares session, origin and spending limits without exposing its key", async t => {
@@ -43,7 +54,7 @@ test("finder Decisions routing shares session, origin and spending limits withou
     calls++;
     assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/decisions");
     assert.equal((options!.headers as any)["x-goog-api-key"], key);
-    assert.equal(JSON.parse(String(options!.body)).model, "gemini-decision-1");
+    assert.equal(JSON.parse(String(options!.body)).model, "gemini-decision-2");
     return Response.json({ answers: {
       intent: { type: "choice", choice: "introduction", confidence: 0.97 }, language: { type: "choice", choice: "ja", confidence: 0.98 },
       inquiry: { type: "noul", noul: 0.01 }, availability: { type: "noul", noul: 0.01 }, documents: { type: "noul", noul: 0.01 },

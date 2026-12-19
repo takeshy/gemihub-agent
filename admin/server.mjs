@@ -11,7 +11,7 @@ import { createSiteDesignGenerator } from "./site-editor-ai.mjs";
 import { createSiteImages } from "./site-images.mjs";
 import { createSiteCapture } from "./site-capture.mjs";
 import { createChatDocuments, createDocumentImporter } from "./chat-documents.mjs";
-import { createNum05Login, NUM05_REGISTRY_ID } from "./num05-login.mjs";
+import { createNum05Login, NUM05_LOGIN_PAGE, NUM05_REGISTRY_ID } from "./num05-login.mjs";
 
 async function body(req, limit = 1024 * 1024) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] || "")) {
@@ -89,15 +89,24 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
     return { ok: true, added: true };
   }
   return createServer(async (req, res) => {
+    const pathname = req.url.split("?", 1)[0];
+    const proxyLogin = pathname.match(/^\/api\/shops\/([^/]+)\/proxy-login$/);
+    const loginForm = proxyLogin && req.method === "POST" && req.headers["content-type"]?.split(";")[0] === "application/x-www-form-urlencoded";
     const send = (status, data) => {
       req.resume();
+      if (loginForm && data.error) {
+        res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(`Num05の代理ログイン\n\n${data.error}\n\n運営管理のタブに戻ってください。`);
+      }
       res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
       res.end(JSON.stringify(data));
     };
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+    const registryPage = req.method === "GET" && ["/", "/index.html"].includes(pathname);
+    // A native same-origin form POST needs its Origin for the CSRF check below.
+    res.setHeader("Referrer-Policy", registryPage ? "same-origin" : "no-referrer");
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'${registryPage ? ` ${NUM05_LOGIN_PAGE}` : ""}; frame-ancestors 'none'`);
     try {
       // Private server-to-server mail uses its shared secret independently of browser hosts/origins.
       if (req.method === "POST" && req.url === "/api/internal/mail") {
@@ -127,10 +136,15 @@ export function createAdminServer({ root = process.env.PARENT_ROOT || fileURLToP
       if (req.method === "GET" && url.pathname === "/api/session") return send(200, { ...(auth ? auth.status(user) : { user, configured: true }), ...(user && num05Login.configured() ? { proxyLoginShopId: NUM05_REGISTRY_ID } : {}) });
       if (req.method === "POST" && url.pathname === "/api/logout") { if (auth) await auth.logout(req, res, origin); return send(200, { ok: true }); }
       if (url.pathname.startsWith("/api/") && !user) return send(401, { error: "運営者としてGoogleにログインしてください" });
-      const proxyLogin = url.pathname.match(/^\/api\/shops\/([^/]+)\/proxy-login$/);
       if (req.method === "POST" && proxyLogin) {
         const shop = (await store.get()).shops.find(shop => shop.id === proxyLogin[1]);
-        return send(200, await num05Login.issue(shop, user));
+        const result = await num05Login.issue(shop, user);
+        if (loginForm) {
+          req.resume();
+          res.writeHead(303, { Location: result.loginUrl });
+          return res.end();
+        }
+        return send(200, result);
       }
       if (req.method === "GET" && url.pathname === "/api/chat-documents") return send(200, await chatDocuments.get());
       if (req.method === "POST" && url.pathname === "/api/chat-documents/import") return send(200, await importDocument(await body(req, 8 * 1024 * 1024)));

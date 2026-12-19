@@ -76,20 +76,16 @@ function render() {
     row.append(status);
     const operations = element("td", undefined, "actions");
     if (canProxyLogin) {
+      const form = element("form");
+      form.method = "post";
+      form.action = `/api/shops/${encodeURIComponent(shop.id)}/proxy-login`;
+      form.target = "_blank";
+      form.rel = "noopener";
       const proxy = element("button", "代理ログイン", "secondary");
-      proxy.type = "button";
+      proxy.type = "submit";
       proxy.title = "Num05の予約管理を別タブで開きます";
-      proxy.addEventListener("click", () => {
-        if (busy) return;
-        const tab = window.open("about:blank", "_blank");
-        if (!tab) { message("代理ログインのため、ポップアップを許可してください。", true); return; }
-        tab.opener = null;
-        run(async () => {
-          try { const { loginUrl } = await api(`/api/shops/${encodeURIComponent(shop.id)}/proxy-login`, "POST", {}); tab.location.replace(loginUrl); }
-          catch (error) { tab.close(); throw error; }
-        });
-      });
-      operations.append(proxy);
+      form.append(proxy);
+      operations.append(form);
     }
     operations.append(
       action("編集", () => showEditor(shop)),

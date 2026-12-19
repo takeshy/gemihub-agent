@@ -140,6 +140,17 @@ test("Num05 proxy login requires an operator session and same-origin POST", asyn
   assert.equal(result.status, 200);
   assert.deepEqual(result.json, { loginUrl });
   assert.equal(issued, 1);
+  const formHeaders = { Cookie: "operator=yes", "Content-Type": "application/x-www-form-urlencoded" };
+  const openTab = await call(path, { method: "POST", headers: formHeaders });
+  assert.equal(openTab.status, 303);
+  assert.equal(openTab.headers.location, loginUrl);
+  assert.equal(openTab.headers["referrer-policy"], "no-referrer");
+  const expiredSession = await call(path, { method: "POST", headers: { ...formHeaders, Cookie: "" } });
+  assert.equal(expiredSession.status, 401);
+  assert.match(expiredSession.headers["content-type"], /text\/plain/);
+  assert.match(expiredSession.body, /ログインしてください/);
+  assert.equal((await call(path, { method: "POST", headers: formHeaders, origin: "null" })).status, 403);
+  assert.equal(issued, 2);
   assert.equal((await call("/api/session")).json.proxyLoginShopId, undefined);
   assert.equal((await call("/api/session", { headers: { Cookie: "operator=yes" } })).json.proxyLoginShopId, "nail-takeshy-work");
 });

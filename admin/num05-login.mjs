@@ -1,6 +1,7 @@
 export const NUM05_REGISTRY_ID = "nail-takeshy-work";
 const storefront = "https://nail.takeshy.work/";
 const targetOrigin = "https://gemihub.net";
+export const NUM05_LOGIN_PAGE = `${targetOrigin}/auth/parent-login`;
 
 export function createNum05Login({ env = process.env, fetch: request = globalThis.fetch } = {}) {
   const configured = () => (env.NUM05_PROXY_LOGIN_SECRET || "").length >= 32;
@@ -17,7 +18,7 @@ export function createNum05Login({ env = process.env, fetch: request = globalThi
       if (!response.ok) { await response.body?.cancel(); throw Object.assign(new Error("Num05の代理ログインを開始できませんでした。もう一度お試しください。"), { status: 502 }); }
       const { loginUrl } = await response.json();
       const url = new URL(loginUrl);
-      if (url.origin !== targetOrigin || url.pathname !== "/auth/parent-login" || url.username || url.password || url.hash || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get("ticket") || "") || [...url.searchParams.keys()].some(key => key !== "ticket")) throw new Error("代理ログイン先を確認できませんでした。");
+      if (url.origin + url.pathname !== NUM05_LOGIN_PAGE || url.username || url.password || url.hash || !/^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get("ticket") || "") || [...url.searchParams.keys()].some(key => key !== "ticket")) throw new Error("代理ログイン先を確認できませんでした。");
       return { loginUrl: url.href };
     },
   };
